@@ -12,6 +12,8 @@
 
 ESP32, joystick değerlerini USB kablo üzerinden saniyede 50 kez gönderir. Oyun bu değerleri tarayıcının **Web Serial** özelliğiyle okur. Kumanda yoksa oyun klavyeyle de oynanır.
 
+> 🌐 Oyun Türkçe ve İngilizce çalışır. Tarayıcının diline göre açılır, sol üst paneldeki **🌐** butonuyla dili değiştirebilirsin.
+
 ## Gerekenler
 
 | Donanım | Yazılım |

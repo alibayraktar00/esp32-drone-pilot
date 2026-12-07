@@ -256,12 +256,12 @@ Push each joystick in all four directions and check that the right column change
 
 Depending on how you place the joysticks on the breadboard, the axes may behave differently. This is not a wiring mistake, and you can fix it in the game **without touching any wires**.
 
-The game's interface is in Turkish. The settings are in the left panel:
+The settings are in the left panel. If the game opens in Turkish, click **🌐 English** to switch the language.
 
 | Symptom | Fix in the game |
 |---------|-----------------|
-| Pushing the stick right makes the vehicle climb (X and Y swapped) | Tick **Sol X↔Y** (left) or **Sağ X↔Y** (right) in the left panel |
-| One direction is reversed (e.g. pushing up makes it descend) | Toggle the **ters** ("invert") box next to that axis |
+| Pushing the stick right makes the vehicle climb (X and Y swapped) | Tick **Left X↔Y** or **Right X↔Y** in the left panel |
+| One direction is reversed (e.g. pushing up makes it descend) | Toggle the **invert** box next to that axis |
 
 Settings are saved in the browser. The drone and the A380 have separate settings.
 

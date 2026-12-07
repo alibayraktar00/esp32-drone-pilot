@@ -41,6 +41,7 @@
   <div id="durum"><span class="nokta" id="nokta"></span><span id="durumYazi">Klavye modu</span></div>
   <button id="baglanBtn">ESP32'ye Bağlan</button>
   <button id="kalibreBtn" class="ikincil">Kalibre Et</button>
+  <button id="dilBtn" class="ikincil">🌐 English</button>
   <div id="uyari">Bu tarayıcı Web Serial desteklemiyor. Chrome veya Edge kullan.</div>
   <div id="eksenler"></div>
 </div>
@@ -62,6 +63,103 @@
 
 <script type="module">
 import * as THREE from 'three';
+
+// ---------------------------------------------------------------- Dil (Türkçe / English)
+// Metinler buradan değiştirilir. Fonksiyon olanlar içine sayı/yazı alır.
+const METIN = {
+  tr: {
+    sayfaBasligi: 'Drone Pilotu',
+    baslikDrone: '🚁 DRONE PİLOTU', baslikUcak: '✈ A380 PİLOTU',
+    dilDugmesi: '🌐 English',
+    klavyeModu: 'Klavye modu',
+    baglan: 'ESP32\'ye Bağlan', kalibre: 'Kalibre Et',
+    serialYok: 'Bu tarayıcı Web Serial desteklemiyor. Chrome veya Edge kullan.',
+    eksen_lx: 'Sol X', eksen_ly: 'Sol Y', eksen_rx: 'Sağ X', eksen_ry: 'Sağ Y',
+    ters: 'ters', degis_sol: 'Sol X↔Y', degis_sag: 'Sağ X↔Y',
+    baglandiBekle: 'Bağlandı, joystick\'lere dokunma...',
+    baglantiHata: m => 'Bağlantı başarısız: ' + m,
+    esp32Bagli: 'ESP32 bağlı',
+    baglantiKoptu: 'Bağlantı koptu - klavye modu',
+    kalibreEdildi: 'Kalibre edildi', kalibreAlt: 'Joystick\'leri bırakılmış konumda tut',
+    kameralarDrone: ['Takip kamerası', 'FPV kamera', 'Kuş bakışı', 'A380 kamerası'],
+    kameralarUcak: ['Takip kamerası', 'Kokpit', 'Kuş bakışı', 'Diğer A380'],
+    hazir: 'Hazır!', hazirAlt: 'Sarı halkadan geç, süre kalkışta başlar',
+    carptin: '💥 Çarptın!', a380Carptin: '✈ A380\'e çarptın!',
+    parkurTamam: '🏁 Parkur tamam!',
+    parkurAlt: (s, yeni) => `${s} sn${yeni ? ' · YENİ REKOR!' : ''} · Yeniden: sağ buton / R`,
+    ucak_kalkis: 'Kalkış yapıyor', ucak_tirmanis: 'Tırmanıyor', ucak_sehir: 'Şehrin üzerinde',
+    ucak_inisHazirlik: 'İnişe hazırlanıyor', ucak_yaklasma: 'Son yaklaşma', ucak_iniyor: 'İniyor',
+    ucak_yavasliyor: 'Yavaşlıyor', ucak_taksi: 'Taksi yapıyor', ucak_bekliyor: 'Pistte bekliyor',
+    ucak_kalkisaHazir: 'Kalkışa hazırlanıyor',
+    kaza: '💥 KAZA!', kazaAlt: neden => neden + ' · Birazdan pist başından yeniden',
+    kaza_pistDisi: 'Pist dışına indin!', kaza_sert: 'Çok sert iniş!', kaza_kanat: 'Kanatlar yatıkken indin!',
+    kaza_burun: 'Burun üstüne düştün!', kaza_cakildi: 'Yere çakıldın!', kaza_surtundu: 'Kanat veya gövde yere sürtündü!',
+    kaza_bina: 'Binaya çarptın!', kaza_ucak: 'Diğer A380 ile çarpıştın!',
+    inis_mukemmel: 'Mükemmel iniş!', inis_iyi: 'İyi iniş', inis_sert: 'Sert iniş',
+    inisAlt: (v, s) => `Dikey hız ${v} m/s · Uçuş ${s} sn`,
+    kalkisMesaj: '🛫 Kalkış!',
+    pilot: '✈ A380 pilotu', pilotAlt: 'Gazı aç, 200 km/sa\'i geçince sağ joystick\'i geri çekip kalk',
+    drone: '🚁 Drone',
+    yardimDrone: 'Sol joystick: yükseklik + dönüş · Sağ joystick: ileri/geri + sağ/sol · Sol buton: kamera · Sağ buton: yeniden başla · <b>Sağ butonu basılı tut: A380\'e geç</b><br>Klavye: W/S yükseklik · A/D dönüş · Ok tuşları hareket · C kamera · R yeniden başla · V araç değiştir',
+    yardimUcak: 'Sol joystick yukarı/aşağı: gazı aç/kıs · Sol joystick sağ/sol: dümen · Sağ joystick geri çek: burun yukarı · Sağ joystick sağ/sol: yatış · <b>Sağ butonu basılı tut: drone\'a geç</b><br>Klavye: W/S gaz · A/D dümen · ↓ burun yukarı, ↑ burun aşağı · ←/→ yatış · C kamera · R yeniden başla · V araç değiştir',
+    kmsa: 'km/sa', gaz: p => `Gaz %${p}`, sonInis: s => `Son iniş: ${s}`,
+    irtifaUcak: (y, v) => `İrtifa ${y} m · Dikey ${v} m/s`,
+    kazaDurum: '💥 Kaza', stall: '⚠ STALL! Gazı aç, burnu indir',
+    kalkisHizi: v => `Kalkış hızı: ${v} km/sa`, kalk: '↑ Sağ joystick\'i geri çek: kalk!',
+    alcalma: '⚠ Çok hızlı alçalıyorsun',
+    halka: (a, b) => `Halka ${a} / ${b}`, rekor: r => `Rekor: ${r}`, sn: 'sn',
+    irtifaDrone: (y, v) => `İrtifa ${y} m · Hız ${v} m/s`,
+  },
+  en: {
+    sayfaBasligi: 'Drone Pilot',
+    baslikDrone: '🚁 DRONE PILOT', baslikUcak: '✈ A380 PILOT',
+    dilDugmesi: '🌐 Türkçe',
+    klavyeModu: 'Keyboard mode',
+    baglan: 'Connect ESP32', kalibre: 'Calibrate',
+    serialYok: 'This browser doesn\'t support Web Serial. Use Chrome or Edge.',
+    eksen_lx: 'Left X', eksen_ly: 'Left Y', eksen_rx: 'Right X', eksen_ry: 'Right Y',
+    ters: 'invert', degis_sol: 'Left X↔Y', degis_sag: 'Right X↔Y',
+    baglandiBekle: 'Connected, don\'t touch the joysticks...',
+    baglantiHata: m => 'Connection failed: ' + m,
+    esp32Bagli: 'ESP32 connected',
+    baglantiKoptu: 'Disconnected - keyboard mode',
+    kalibreEdildi: 'Calibrated', kalibreAlt: 'Keep the joysticks released',
+    kameralarDrone: ['Chase camera', 'FPV camera', 'Top-down', 'A380 camera'],
+    kameralarUcak: ['Chase camera', 'Cockpit', 'Top-down', 'Other A380'],
+    hazir: 'Ready!', hazirAlt: 'Fly through the yellow ring. The timer starts at takeoff',
+    carptin: '💥 Crash!', a380Carptin: '✈ You hit the A380!',
+    parkurTamam: '🏁 Course complete!',
+    parkurAlt: (s, yeni) => `${s} s${yeni ? ' · NEW RECORD!' : ''} · Restart: right button / R`,
+    ucak_kalkis: 'Taking off', ucak_tirmanis: 'Climbing', ucak_sehir: 'Over the city',
+    ucak_inisHazirlik: 'Preparing to land', ucak_yaklasma: 'Final approach', ucak_iniyor: 'Landing',
+    ucak_yavasliyor: 'Slowing down', ucak_taksi: 'Taxiing', ucak_bekliyor: 'Waiting on the runway',
+    ucak_kalkisaHazir: 'Preparing for takeoff',
+    kaza: '💥 CRASH!', kazaAlt: neden => neden + ' · Restarting at the runway shortly',
+    kaza_pistDisi: 'You landed off the runway!', kaza_sert: 'Landing too hard!', kaza_kanat: 'You landed with the wings banked!',
+    kaza_burun: 'You landed nose first!', kaza_cakildi: 'You crashed into the ground!', kaza_surtundu: 'A wing or the fuselage hit the ground!',
+    kaza_bina: 'You hit a building!', kaza_ucak: 'You collided with the other A380!',
+    inis_mukemmel: 'Perfect landing!', inis_iyi: 'Good landing', inis_sert: 'Hard landing',
+    inisAlt: (v, s) => `Vertical speed ${v} m/s · Flight ${s} s`,
+    kalkisMesaj: '🛫 Takeoff!',
+    pilot: '✈ A380 pilot', pilotAlt: 'Open the throttle and pull back on the right stick above 200 km/h',
+    drone: '🚁 Drone',
+    yardimDrone: 'Left stick: altitude + turn · Right stick: forward/back + left/right · Left button: camera · Right button: restart · <b>Hold right button: switch to A380</b><br>Keyboard: W/S altitude · A/D turn · Arrow keys move · C camera · R restart · V switch vehicle',
+    yardimUcak: 'Left stick up/down: throttle · Left stick left/right: rudder · Right stick back: nose up · Right stick left/right: bank · <b>Hold right button: switch to drone</b><br>Keyboard: W/S throttle · A/D rudder · ↓ nose up, ↑ nose down · ←/→ bank · C camera · R restart · V switch vehicle',
+    kmsa: 'km/h', gaz: p => `Throttle ${p}%`, sonInis: s => `Last landing: ${s}`,
+    irtifaUcak: (y, v) => `Altitude ${y} m · Vertical ${v} m/s`,
+    kazaDurum: '💥 Crash', stall: '⚠ STALL! Add throttle, lower the nose',
+    kalkisHizi: v => `Takeoff speed: ${v} km/h`, kalk: '↑ Pull back on the right stick: take off!',
+    alcalma: '⚠ Descending too fast',
+    halka: (a, b) => `Ring ${a} / ${b}`, rekor: r => `Best: ${r}`, sn: 's',
+    irtifaDrone: (y, v) => `Altitude ${y} m · Speed ${v} m/s`,
+  },
+};
+// İlk açılışta tarayıcı Türkçe ise Türkçe, değilse İngilizce
+let dil = localStorage.getItem('dil') || ((navigator.language || '').toLowerCase().startsWith('tr') ? 'tr' : 'en');
+function t(anahtar, ...degerler) {
+  const m = METIN[dil][anahtar] ?? METIN.tr[anahtar] ?? anahtar;
+  return typeof m === 'function' ? m(...degerler) : m;
+}
 
 // ---------------------------------------------------------------- Girdi
 const EKSENLER = [
@@ -121,8 +219,8 @@ const cubuklar = {};
 EKSENLER.forEach(e => {
   const satir = document.createElement('div');
   satir.className = 'eksen';
-  satir.innerHTML = `<span>${e.ad}</span><div class="cubuk"><i></i></div>
-    <label class="ters"><input type="checkbox" ${ters[e.anahtar] ? 'checked' : ''}> ters</label>`;
+  satir.innerHTML = `<span data-metin="eksen_${e.anahtar}"></span><div class="cubuk"><i></i></div>
+    <label class="ters"><input type="checkbox" ${ters[e.anahtar] ? 'checked' : ''}> <span data-metin="ters"></span></label>`;
   tersKutulari[e.anahtar] = satir.querySelector('input');
   tersKutulari[e.anahtar].addEventListener('change', ev => {
     ters[e.anahtar] = ev.target.checked;
@@ -133,10 +231,10 @@ EKSENLER.forEach(e => {
 });
 const degisSatir = document.createElement('div');
 degisSatir.style.cssText = 'margin-top:8px;font-size:12px;display:flex;gap:12px';
-[['sol', 'Sol X↔Y'], ['sag', 'Sağ X↔Y']].forEach(([k, ad]) => {
+['sol', 'sag'].forEach(k => {
   const l = document.createElement('label');
   l.style.cursor = 'pointer';
-  l.innerHTML = `<input type="checkbox" ${degis[k] ? 'checked' : ''}> ${ad}`;
+  l.innerHTML = `<input type="checkbox" ${degis[k] ? 'checked' : ''}> <span data-metin="degis_${k}"></span>`;
   l.querySelector('input').addEventListener('change', ev => {
     degis[k] = ev.target.checked;
     localStorage.setItem('drone_degis', JSON.stringify(degis));
@@ -168,6 +266,32 @@ const durumYazi = document.getElementById('durumYazi');
 const nokta = document.getElementById('nokta');
 let port = null;
 
+// Bağlantı durumu yazısı: dil değişince yeniden yazılabilsin diye anahtarı saklanır
+let durumMetni = ['klavyeModu'];
+function durumYaz(...anahtar) {
+  durumMetni = anahtar;
+  durumYazi.textContent = t(...anahtar);
+}
+
+// Dile bağlı sabit yazıları (paneller, butonlar, etiketler) yeniden yaz
+function arayuzuYaz() {
+  document.documentElement.lang = dil;
+  document.title = t('sayfaBasligi');
+  document.querySelector('#ust h1').textContent = t(arac === 'ucak' ? 'baslikUcak' : 'baslikDrone');
+  document.getElementById('baglanBtn').textContent = t('baglan');
+  document.getElementById('kalibreBtn').textContent = t('kalibre');
+  document.getElementById('dilBtn').textContent = t('dilDugmesi');
+  document.getElementById('uyari').textContent = t('serialYok');
+  document.querySelectorAll('[data-metin]').forEach(el => (el.textContent = t(el.dataset.metin)));
+  altPanel.innerHTML = t(arac === 'ucak' ? 'yardimUcak' : 'yardimDrone');
+  durumYazi.textContent = t(...durumMetni);
+}
+document.getElementById('dilBtn').addEventListener('click', () => {
+  dil = dil === 'tr' ? 'en' : 'tr';
+  localStorage.setItem('dil', dil);
+  arayuzuYaz();
+});
+
 if (!('serial' in navigator)) {
   document.getElementById('uyari').style.display = 'block';
   document.getElementById('baglanBtn').disabled = true;
@@ -177,16 +301,16 @@ document.getElementById('baglanBtn').addEventListener('click', async () => {
   try {
     port = await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
-    durumYazi.textContent = 'Bağlandı, joystick\'lere dokunma...';
+    durumYaz('baglandiBekle');
     ilkVeriSayaci = 0;
     seriOku();
   } catch (err) {
-    durumYazi.textContent = 'Bağlantı başarısız: ' + err.message;
+    durumYaz('baglantiHata', err.message);
   }
 });
 document.getElementById('kalibreBtn').addEventListener('click', () => {
   kalibrasyonSifirla();
-  mesajGoster('Kalibre edildi', 'Joystick\'leri bırakılmış konumda tut', 1500);
+  mesajGoster(t('kalibreEdildi'), t('kalibreAlt'), 1500);
 });
 
 let oncekiLb = 0, oncekiRb = 0, sagBasis = 0, sagUzun = false;
@@ -200,7 +324,7 @@ function satirIsle(satir) {
   // İlk 15 örnekten sonra merkezi otomatik kalibre et
   if (++ilkVeriSayaci === 15) {
     kalibrasyonSifirla();
-    durumYazi.textContent = 'ESP32 bağlı';
+    durumYaz('esp32Bagli');
   }
   if (ham.lb && !oncekiLb) kameraDegistir();
   // Sağ buton: kısa bas = yeniden başla, basılı tut = araç değiştir
@@ -232,7 +356,7 @@ async function seriOku() {
   } finally {
     okuyucu.releaseLock();
     await kapanis;
-    durumYazi.textContent = 'Bağlantı koptu - klavye modu';
+    durumYaz('baglantiKoptu');
   }
 }
 
@@ -593,10 +717,7 @@ function mesajGoster(baslik, alt = '', ms = 1200) {
 }
 function kameraDegistir() {
   kameraModu = (kameraModu + 1) % 4;
-  const adlar = arac === 'ucak'
-    ? ['Takip kamerası', 'Kokpit', 'Kuş bakışı', 'Diğer A380']
-    : ['Takip kamerası', 'FPV kamera', 'Kuş bakışı', 'A380 kamerası'];
-  mesajGoster(adlar[kameraModu], '', 800);
+  mesajGoster(t(arac === 'ucak' ? 'kameralarUcak' : 'kameralarDrone')[kameraModu], '', 800);
 }
 function halkaRenkleri() {
   halkalar.forEach((h, i) => {
@@ -615,32 +736,32 @@ function yenidenBasla() {
   durum.bitis = 0;
   halkalar.forEach(h => (h.oncekiTaraf = 0));
   halkaRenkleri();
-  mesajGoster('Hazır!', 'Sarı halkadan geç, süre kalkışta başlar', 1800);
+  mesajGoster(t('hazir'), t('hazirAlt'), 1800);
 }
 yenidenBasla();
 
 // ---------------------------------------------------------------- A380 uçuş döngüsü
 // Pistte bekle → kalk → şehrin üzerinde tur → in → taksi yolundan başa dön
 const ucakRota = [
-  { p: [PIST_X, 0, -20], h: 34, yer: true, ad: 'Kalkış yapıyor' },
-  { p: [PIST_X, 40, -170], h: 38, ad: 'Tırmanıyor' },
-  { p: [-40, 50, -230], h: 38, ad: 'Şehrin üzerinde' },
-  { p: [-190, 50, -60], h: 38, ad: 'Şehrin üzerinde' },
-  { p: [-160, 50, 150], h: 36, ad: 'Şehrin üzerinde' },
-  { p: [20, 45, 400], h: 34, ad: 'İnişe hazırlanıyor' },
-  { p: [PIST_X, 32, 360], h: 30, ad: 'Son yaklaşma' },
-  { p: [PIST_X, 14, 210], h: 28, ad: 'Son yaklaşma' },
-  { p: [PIST_X, 0, 105], h: 26, ad: 'İniyor' },
-  { p: [PIST_X, 0, -62], h: 6, yer: true, ad: 'Yavaşlıyor' },
-  { p: [TAKSI_X, 0, -82], h: 7, yer: true, ad: 'Taksi yapıyor' },
-  { p: [TAKSI_X, 0, 100], h: 8, yer: true, ad: 'Taksi yapıyor' },
-  { p: [PIST_X + 14, 0, 118], h: 4, yer: true, ad: 'Taksi yapıyor' },
-  { p: [PIST_X, 0, 100], h: 2, yer: true, ad: 'Pistte bekliyor', bekle: 8 },
+  { p: [PIST_X, 0, -20], h: 34, yer: true, ad: 'ucak_kalkis' },
+  { p: [PIST_X, 40, -170], h: 38, ad: 'ucak_tirmanis' },
+  { p: [-40, 50, -230], h: 38, ad: 'ucak_sehir' },
+  { p: [-190, 50, -60], h: 38, ad: 'ucak_sehir' },
+  { p: [-160, 50, 150], h: 36, ad: 'ucak_sehir' },
+  { p: [20, 45, 400], h: 34, ad: 'ucak_inisHazirlik' },
+  { p: [PIST_X, 32, 360], h: 30, ad: 'ucak_yaklasma' },
+  { p: [PIST_X, 14, 210], h: 28, ad: 'ucak_yaklasma' },
+  { p: [PIST_X, 0, 105], h: 26, ad: 'ucak_iniyor' },
+  { p: [PIST_X, 0, -62], h: 6, yer: true, ad: 'ucak_yavasliyor' },
+  { p: [TAKSI_X, 0, -82], h: 7, yer: true, ad: 'ucak_taksi' },
+  { p: [TAKSI_X, 0, 100], h: 8, yer: true, ad: 'ucak_taksi' },
+  { p: [PIST_X + 14, 0, 118], h: 4, yer: true, ad: 'ucak_taksi' },
+  { p: [PIST_X, 0, 100], h: 2, yer: true, ad: 'ucak_bekliyor', bekle: 8 },
 ].map(w => ({ ...w, p: new THREE.Vector3(...w.p) }));
 
 const ucakDurum = {
   hedef: ucakRota.length - 1, hiz: 0, vy: 0, yaw: 0, egim: 0, yatis: 0,
-  bekleme: 8, hizVektor: new THREE.Vector3(), ad: 'Pistte bekliyor',
+  bekleme: 8, hizVektor: new THREE.Vector3(), ad: 'ucak_bekliyor',
 };
 ucak.position.copy(ucakRota[ucakRota.length - 1].p);
 
@@ -660,7 +781,7 @@ function ucakGuncelle(dt, simdi) {
     // Pist başında bekle, burnu kuzeye çevir
     u.bekleme -= dt;
     u.hiz = 0;
-    u.ad = 'Kalkışa hazırlanıyor';
+    u.ad = 'ucak_kalkisaHazir';
     const fark = aciFarki(0, u.yaw);
     u.yaw += Math.sign(fark) * Math.min(Math.abs(fark), 0.4 * dt);
     if (u.bekleme <= 0) u.hedef = 0;
@@ -732,7 +853,7 @@ const MAX_YATIS = 1.0;     // joystick tam yana itilince yatış açısı (radya
 const BASLANGIC2 = new THREE.Vector3(PIST2_X + 122, 0, PIST2_Z);
 const pilot = {
   konum: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, hiz: 0, gaz: 0, vy: 0,
-  havada: false, kaza: 0, sonInis: '-', ucusSuresi: 0,
+  havada: false, kaza: 0, sonInis: null, ucusSuresi: 0,
 };
 const pIleri = new THREE.Vector3(), pNokta = new THREE.Vector3();
 const KONTROL_NOKTALARI = [
@@ -758,7 +879,7 @@ function kaza(neden) {
   oyuncuUcak.visible = false;
   patlama.position.copy(pilot.konum).setY(Math.max(3, pilot.konum.y));
   patlama.visible = true;
-  mesajGoster('💥 KAZA!', neden + ' · Birazdan pist başından yeniden', 3000);
+  mesajGoster(t('kaza'), t('kazaAlt', t(neden)), 3000);
 }
 
 function pilotModelGuncelle(simdi) {
@@ -832,19 +953,20 @@ function pilotGuncelle(dt, g, simdi) {
     if (pilot.havada) {
       pilot.havada = false;
       const sertlik = -vy;
-      if (!pisteMi(pilot.konum.x, pilot.konum.z)) return kaza('Pist dışına indin!');
-      if (sertlik > 5) return kaza('Çok sert iniş!');
-      if (Math.abs(pilot.roll) > 0.3) return kaza('Kanatlar yatıkken indin!');
-      if (pilot.pitch < -0.12) return kaza('Burun üstüne düştün!');
-      const not = sertlik < 1.5 ? 'Mükemmel iniş! ⭐⭐⭐' : sertlik < 3 ? 'İyi iniş ⭐⭐' : 'Sert iniş ⭐';
-      pilot.sonInis = `${not.replace(/ ⭐+/, '').replace('!', '')} (${(sertlik * 2).toFixed(1)} m/s)`;
-      mesajGoster('🛬 ' + not, `Dikey hız ${(sertlik * 2).toFixed(1)} m/s · Uçuş ${pilot.ucusSuresi.toFixed(0)} sn`, 3500);
+      if (!pisteMi(pilot.konum.x, pilot.konum.z)) return kaza('kaza_pistDisi');
+      if (sertlik > 5) return kaza('kaza_sert');
+      if (Math.abs(pilot.roll) > 0.3) return kaza('kaza_kanat');
+      if (pilot.pitch < -0.12) return kaza('kaza_burun');
+      const notAnahtar = sertlik < 1.5 ? 'inis_mukemmel' : sertlik < 3 ? 'inis_iyi' : 'inis_sert';
+      const yildiz = sertlik < 1.5 ? '⭐⭐⭐' : sertlik < 3 ? '⭐⭐' : '⭐';
+      pilot.sonInis = { anahtar: notAnahtar, hiz: (sertlik * 2).toFixed(1) };
+      mesajGoster(`🛬 ${t(notAnahtar)} ${yildiz}`, t('inisAlt', (sertlik * 2).toFixed(1), pilot.ucusSuresi.toFixed(0)), 3500);
     }
     if (pilot.pitch < 0) pilot.pitch = 0;
   } else if (!pilot.havada && pilot.konum.y > 0.5) {
     pilot.havada = true;
     pilot.ucusSuresi = 0;
-    mesajGoster('🛫 Kalkış!', '', 1000);
+    mesajGoster(t('kalkisMesaj'), '', 1000);
   }
 
   pilotModelGuncelle(simdi);
@@ -853,35 +975,30 @@ function pilotGuncelle(dt, g, simdi) {
   for (const n of KONTROL_NOKTALARI) {
     pNokta.copy(n);
     oyuncuUcak.localToWorld(pNokta);
-    if (pNokta.y < -0.3) return kaza(pilot.vy < -5 ? 'Yere çakıldın!' : 'Kanat veya gövde yere sürtündü!');
-    for (const e of engeller) if (e.containsPoint(pNokta)) return kaza('Binaya çarptın!');
+    if (pNokta.y < -0.3) return kaza(pilot.vy < -5 ? 'kaza_cakildi' : 'kaza_surtundu');
+    for (const e of engeller) if (e.containsPoint(pNokta)) return kaza('kaza_bina');
   }
-  if (pilot.konum.distanceTo(ucak.position) < 28) return kaza('Diğer A380 ile çarpıştın!');
+  if (pilot.konum.distanceTo(ucak.position) < 28) return kaza('kaza_ucak');
 }
 pilotSifirla();
 
 // ---------------------------------------------------------------- Araç seçimi
 let arac = 'drone';
 const altPanel = document.getElementById('alt');
-const YARDIM = {
-  drone: 'Sol joystick: yükseklik + dönüş · Sağ joystick: ileri/geri + sağ/sol · Sol buton: kamera · Sağ buton: yeniden başla · <b>Sağ butonu basılı tut: A380\'e geç</b><br>Klavye: W/S yükseklik · A/D dönüş · Ok tuşları hareket · C kamera · R yeniden başla · V araç değiştir',
-  ucak: 'Sol joystick yukarı/aşağı: gazı aç/kıs · Sol joystick sağ/sol: dümen · Sağ joystick geri çek: burun yukarı · Sağ joystick sağ/sol: yatış · <b>Sağ butonu basılı tut: drone\'a geç</b><br>Klavye: W/S gaz · A/D dümen · ↓ burun yukarı, ↑ burun aşağı · ←/→ yatış · C kamera · R yeniden başla · V araç değiştir',
-};
 function aracDegistir() {
   arac = arac === 'drone' ? 'ucak' : 'drone';
   ters = tersAyar[arac];
   tersKutulariniGoster();
-  document.querySelector('#ust h1').textContent = arac === 'ucak' ? '✈ A380 PİLOTU' : '🚁 DRONE PİLOTU';
-  altPanel.innerHTML = YARDIM[arac];
+  arayuzuYaz();
   if (kameraModu === 3) kameraModu = 0;
-  if (arac === 'ucak') mesajGoster('✈ A380 pilotu', 'Gazı aç, 200 km/sa\'i geçince sağ joystick\'i geri çekip kalk', 3500);
-  else mesajGoster('🚁 Drone', '', 1200);
+  if (arac === 'ucak') mesajGoster(t('pilot'), t('pilotAlt'), 3500);
+  else mesajGoster(t('drone'), '', 1200);
 }
 function sifirla() {
   if (arac === 'ucak') pilotSifirla();
   else yenidenBasla();
 }
-altPanel.innerHTML = YARDIM.drone;
+arayuzuYaz();
 
 // ---------------------------------------------------------------- Fizik
 const YATAY_IVME = 22, SURTUNME = 1.6, DIKEY_HIZ = 7, DONUS_HIZI = 2.2, MAX_EGIM = 0.38, DRONE_R = 0.6;
@@ -929,7 +1046,7 @@ function guncelle(dt, g) {
     const [miktar, eksen] = itmeler[0];
     p[eksen] += miktar;
     durum.hiz[eksen] = -durum.hiz[eksen] * 0.3;
-    if (durum.hiz.length() > 4 || Math.abs(miktar) > 0.05) mesajGoster('💥 Çarptın!', '', 600);
+    if (durum.hiz.length() > 4 || Math.abs(miktar) > 0.05) mesajGoster(t('carptin'), '', 600);
     droneKutu.setFromCenterAndSize(p, tmp.set(DRONE_R * 2, 0.4, DRONE_R * 2));
   }
 
@@ -942,7 +1059,7 @@ function guncelle(dt, g) {
     durum.hiz.copy(tmp).multiplyScalar(10).add(ucakDurum.hizVektor).setY(3);
     if (performance.now() - sonUcakCarpma > 1500) {
       sonUcakCarpma = performance.now();
-      mesajGoster('✈ A380\'e çarptın!', '', 1200);
+      mesajGoster(t('a380Carptin'), '', 1200);
     }
   }
 
@@ -971,7 +1088,7 @@ function guncelle(dt, g) {
         const sure = (durum.bitis - durum.baslangic) / 1000;
         const yeniRekor = !rekor || sure < rekor;
         if (yeniRekor) { rekor = sure; localStorage.setItem('drone_rekor', sure); }
-        mesajGoster('🏁 Parkur tamam!', `${sure.toFixed(2)} sn${yeniRekor ? ' · YENİ REKOR!' : ''} · Yeniden: sağ buton / R`, 5000);
+        mesajGoster(t('parkurTamam'), t('parkurAlt', sure.toFixed(2), yeniRekor), 5000);
       } else {
         mesajGoster('✔', '', 400);
       }
@@ -1038,16 +1155,16 @@ const rekorEl = document.getElementById('rekor'), irtifaEl = document.getElement
 const ucakEl = document.getElementById('ucakDurum');
 function hudGuncelle() {
   if (arac === 'ucak') {
-    sureEl.textContent = `${(pilot.hiz * KMSA).toFixed(0)} km/sa`;
-    halkaEl.textContent = `Gaz %${(pilot.gaz * 100).toFixed(0)}`;
-    rekorEl.textContent = `Son iniş: ${pilot.sonInis}`;
-    irtifaEl.textContent = `İrtifa ${(pilot.konum.y * 2).toFixed(0)} m · Dikey ${(pilot.vy * 2).toFixed(1)} m/s`;
-    let uyari = '✈ A380 pilotu';
-    if (pilot.kaza > 0) uyari = '💥 Kaza';
-    else if (pilot.havada && pilot.hiz < STALL + 2) uyari = '⚠ STALL! Gazı aç, burnu indir';
-    else if (!pilot.havada && pilot.gaz > 0 && pilot.hiz < VR) uyari = `Kalkış hızı: ${(VR * KMSA).toFixed(0)} km/sa`;
-    else if (!pilot.havada && pilot.hiz >= VR) uyari = '↑ Sağ joystick\'i geri çek: kalk!';
-    else if (pilot.havada && pilot.konum.y < 20 && pilot.vy < -3) uyari = '⚠ Çok hızlı alçalıyorsun';
+    sureEl.textContent = `${(pilot.hiz * KMSA).toFixed(0)} ${t('kmsa')}`;
+    halkaEl.textContent = t('gaz', (pilot.gaz * 100).toFixed(0));
+    rekorEl.textContent = t('sonInis', pilot.sonInis ? `${t(pilot.sonInis.anahtar)} (${pilot.sonInis.hiz} m/s)` : '-');
+    irtifaEl.textContent = t('irtifaUcak', (pilot.konum.y * 2).toFixed(0), (pilot.vy * 2).toFixed(1));
+    let uyari = t('pilot');
+    if (pilot.kaza > 0) uyari = t('kazaDurum');
+    else if (pilot.havada && pilot.hiz < STALL + 2) uyari = t('stall');
+    else if (!pilot.havada && pilot.gaz > 0 && pilot.hiz < VR) uyari = t('kalkisHizi', (VR * KMSA).toFixed(0));
+    else if (!pilot.havada && pilot.hiz >= VR) uyari = t('kalk');
+    else if (pilot.havada && pilot.konum.y < 20 && pilot.vy < -3) uyari = t('alcalma');
     ucakEl.textContent = uyari;
     ucakEl.style.color = uyari.startsWith('⚠') || uyari.startsWith('💥') ? '#fbbf24' : '';
     return;
@@ -1056,10 +1173,10 @@ function hudGuncelle() {
   let sure = 0;
   if (durum.basladi) sure = ((durum.bitis || performance.now()) - durum.baslangic) / 1000;
   sureEl.textContent = sure.toFixed(2);
-  halkaEl.textContent = `Halka ${durum.sonrakiHalka} / ${halkalar.length}`;
-  rekorEl.textContent = 'Rekor: ' + (rekor ? rekor.toFixed(2) + ' sn' : '-');
-  irtifaEl.textContent = `İrtifa ${(durum.konum.y - 0.3).toFixed(1)} m · Hız ${durum.hiz.length().toFixed(1)} m/s`;
-  ucakEl.textContent = `✈ A380: ${ucakDurum.ad}`;
+  halkaEl.textContent = t('halka', durum.sonrakiHalka, halkalar.length);
+  rekorEl.textContent = t('rekor', rekor ? `${rekor.toFixed(2)} ${t('sn')}` : '-');
+  irtifaEl.textContent = t('irtifaDrone', (durum.konum.y - 0.3).toFixed(1), durum.hiz.length().toFixed(1));
+  ucakEl.textContent = `✈ A380: ${t(ucakDurum.ad)}`;
 }
 
 // ---------------------------------------------------------------- Döngü

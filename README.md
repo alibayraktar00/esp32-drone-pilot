@@ -12,7 +12,7 @@ A 3D flight game that runs in your browser and is played with a homemade control
 
 The ESP32 sends the joystick readings over USB 50 times per second, and the game reads them with the browser's **Web Serial API**. No controller? The game also works with a keyboard.
 
-> ℹ️ The in-game interface is in Turkish. The few on-screen words you need are translated in this README.
+> 🌐 The game is available in English and Turkish. It picks your browser's language, and the **🌐** button in the top-left panel switches it.
 
 ## Requirements
 
@@ -76,12 +76,12 @@ arduino-cli compile --upload -p COM5 --fqbn esp32:esp32:esp32 esp32_kumanda
 ## 3. Running the game
 
 1. Open `oyun/index.html` in Chrome or Edge.
-2. Click **ESP32'ye Bağlan** ("Connect to ESP32") and pick your board. It shows up as "CP210x" or "CH340".
+2. Click **Connect ESP32** and pick your board. It shows up as "CP210x" or "CH340".
 3. Don't touch the joysticks for 1-2 seconds while the center position is calibrated automatically.
-4. The bars in the left panel show the joystick axes. If an axis is reversed, tick the **ters** ("invert") box next to it.
+4. The bars in the left panel show the joystick axes. If an axis is reversed, tick the **invert** box next to it.
    - If your joysticks are mounted sideways, the X and Y axes are swapped. Fix it with the **X↔Y** boxes.
    - The drone and the A380 have separate invert settings, saved in the browser.
-   - **Kalibre Et** ("Calibrate") re-centers the joysticks.
+   - **Calibrate** re-centers the joysticks.
 
 If the connection doesn't work when you open the file directly, serve it locally:
 
@@ -150,6 +150,6 @@ Axes range from 0 to 4095, and buttons are 1 while pressed. Any other board (Ard
 
 - **The board doesn't show up in the port list:** Your cable may be charge-only, so try one that carries data. If needed, install the CP210x or CH340 driver.
 - **"Failed to open serial port":** The Arduino Serial Monitor may still be open. Close it.
-- **The vehicle drifts on its own:** Center the joysticks and click **Kalibre Et** ("Calibrate").
+- **The vehicle drifts on its own:** Center the joysticks and click **Calibrate**.
 - **An axis doesn't move at all:** Check that axis's wire and GPIO number.
 - **The scene is empty and only the panels show:** Check your internet connection, because Three.js is loaded from a CDN.
