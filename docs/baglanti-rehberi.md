@@ -221,7 +221,7 @@ Bu devrede bazı ayrıntılar dikkat çekiyor:
 ## 6. Bağlantıyı test etme
 
 1. ESP32'yi USB ile bilgisayara tak. Kartın üzerindeki kırmızı güç ışığı yanmalı.
-2. Arduino IDE'den [`esp32_kumanda.ino`](../esp32_kumanda/esp32_kumanda.ino) kodunu yükle (ayrıntılar [README](../README.md#2-esp32ye-kodu-yükleme)'de).
+2. Arduino IDE'den [`esp32_kumanda.ino`](../esp32_kumanda/esp32_kumanda.ino) kodunu yükle (ayrıntılar [README](../README.tr.md#2-esp32ye-kodu-yükleme)'de).
 3. *Araçlar → Seri Port Ekranı*'nı aç ve **115200 baud** seç.
 4. Şuna benzer satırlar akmalı:
 

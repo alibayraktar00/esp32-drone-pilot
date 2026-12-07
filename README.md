@@ -1,147 +1,153 @@
-# Drone Pilotu 🚁✈️
+# Drone Pilot 🚁✈️
 
-**ESP32** ve **2 joystick**ten oluşan ev yapımı kumandayla oynanan, tarayıcıda çalışan bir 3D uçuş oyunu. Kurulum gerektirmez.
+🇬🇧 English · **🇹🇷 [Türkçe](README.tr.md)**
 
-- **Drone modu:** Şehrin içindeki 12 halkalı parkuru en kısa sürede tamamla, rekorunu kır.
-- **A380 modu:** Airbus A380'i pistten kaldır, şehrin üzerinde uç ve yumuşak bir iniş yap.
-- Havalimanında kendi kendine kalkıp inen ikinci bir A380 de var. Ona çarpmamaya dikkat et!
+A 3D flight game that runs in your browser and is played with a homemade controller built from an **ESP32** and **two joysticks**. Nothing to install.
 
-![Örnek devre](docs/foto/devre-acili.jpg)
+- **Drone mode:** Fly through a 12-ring course in the city as fast as you can and beat your best time.
+- **A380 mode:** Take off in an Airbus A380, fly over the city and make a smooth landing.
+- A second A380 takes off and lands at the airport on its own. Try not to hit it!
 
-ESP32, joystick değerlerini USB kablo üzerinden saniyede 50 kez gönderir. Oyun bu değerleri tarayıcının **Web Serial** özelliğiyle okur. Kumanda yoksa oyun klavyeyle de oynanır.
+![Example circuit](docs/foto/devre-acili.jpg)
 
-## Gerekenler
+The ESP32 sends the joystick readings over USB 50 times per second, and the game reads them with the browser's **Web Serial API**. No controller? The game also works with a keyboard.
 
-| Donanım | Yazılım |
-|---------|---------|
-| ESP32 geliştirme kartı (ESP32 Dev Module) | [Arduino IDE](https://www.arduino.cc/en/software) + ESP32 kart paketi (Espressif) |
-| 2 adet analog joystick modülü (KY-023 vb.) | Chrome veya Edge (Firefox Web Serial desteklemez) |
-| Breadboard ve jumper kablolar | İnternet bağlantısı (3D kütüphanesi Three.js CDN'den yüklenir) |
-| Veri taşıyan USB kablo | |
+> ℹ️ The in-game interface is in Turkish. The few on-screen words you need are translated in this README.
 
-## Proje yapısı
+## Requirements
+
+| Hardware | Software |
+|----------|----------|
+| ESP32 development board (ESP32 Dev Module) | [Arduino IDE](https://www.arduino.cc/en/software) + ESP32 board package (Espressif) |
+| 2 × analog joystick modules (KY-023 or similar) | Chrome or Edge (Firefox does not support Web Serial) |
+| Breadboard and jumper wires | Internet connection (Three.js is loaded from a CDN) |
+| USB cable that carries data | |
+
+## Project structure
 
 ```
-drone/
+esp32-drone-pilot/
 ├── esp32_kumanda/
-│   └── esp32_kumanda.ino   → ESP32'ye yüklenecek kumanda kodu
+│   └── esp32_kumanda.ino   → controller code for the ESP32
 ├── oyun/
-│   └── index.html          → 3D oyunun tamamı (tek dosya)
+│   └── index.html          → the whole 3D game (single file)
 ├── docs/
-│   ├── baglanti-rehberi.md → adım adım kablo bağlantı rehberi
-│   ├── baglanti-semasi.svg → bağlantı şeması
-│   └── foto/               → örnek devre fotoğrafları
-└── README.md
+│   ├── baglanti-rehberi.md → step-by-step wiring guide (Turkish)
+│   ├── baglanti-semasi.svg → wiring diagram
+│   └── foto/               → photos of an example circuit
+├── README.md               → English README (this file)
+└── README.tr.md            → Turkish README
 ```
 
-## 1. Breadboard bağlantısı
+## 1. Wiring
 
-> 📘 Resimli, adım adım anlatım, test yöntemi ve sorun giderme için: **[Kablo Bağlantı Rehberi](docs/baglanti-rehberi.md)**
+> 📘 For a detailed walkthrough with testing steps and troubleshooting, see the **[Wiring Guide](docs/baglanti-rehberi.md)** (in Turkish, but the diagram and tables are easy to follow).
 
-![Bağlantı şeması](docs/baglanti-semasi.svg)
+![Wiring diagram](docs/baglanti-semasi.svg)
 
-> ⚠️ Joystick'lerin VCC pinini **3.3V**'a bağla. 5V'a bağlarsan ESP32'nin analog girişleri zarar görebilir.
+> ⚠️ Connect the joystick's VCC (`+5V`) pin to the ESP32's **3.3V** pin. Connecting it to 5V can damage the ESP32's analog inputs.
 
-| Joystick pini | Sol joystick | Sağ joystick |
-|---------------|--------------|--------------|
-| GND           | GND          | GND          |
-| +5V / VCC     | **3V3**      | **3V3**      |
-| VRx           | GPIO 34      | GPIO 32      |
-| VRy           | GPIO 35      | GPIO 33      |
-| SW (buton)    | GPIO 25      | GPIO 26      |
+| Joystick pin | Left joystick | Right joystick |
+|--------------|---------------|----------------|
+| GND          | GND           | GND            |
+| +5V / VCC    | **3V3**       | **3V3**        |
+| VRx          | GPIO 34       | GPIO 32        |
+| VRy          | GPIO 35       | GPIO 33        |
+| SW (button)  | GPIO 25       | GPIO 26        |
 
-Bu pinler ESP32'nin ADC1 grubundandır. İleride WiFi'yi açsan da çalışmaya devam ederler.
+These pins belong to the ESP32's ADC1 group, so they keep working even if you turn on WiFi later.
 
-## 2. ESP32'ye kodu yükleme
+## 2. Uploading the code to the ESP32
 
-1. Arduino IDE'de `esp32_kumanda/esp32_kumanda.ino` dosyasını aç.
-2. *Araçlar → Kart* menüsünden **ESP32 Dev Module**'ü, *Port* menüsünden kartın COM portunu seç.
-3. **Yükle**'ye bas. "Connecting..." aşamasında takılırsa karttaki **BOOT** butonunu basılı tut.
-4. *Seri Port Ekranı*'nı **115200 baud** ile aç. `J,1954,1953,1946,2020,0,0` gibi satırlar akmalı.
-5. Kontrol ettikten sonra Seri Port Ekranı'nı **kapat**. Açık kalırsa oyun karta bağlanamaz.
+1. Open `esp32_kumanda/esp32_kumanda.ino` in the Arduino IDE.
+2. Under *Tools → Board*, select **ESP32 Dev Module**. Under *Port*, select your board's COM port.
+3. Click **Upload**. If it gets stuck at "Connecting...", hold down the **BOOT** button on the board.
+4. Open the *Serial Monitor* at **115200 baud**. You should see lines like `J,1954,1953,1946,2020,0,0`.
+5. **Close the Serial Monitor** when you are done. If it stays open, the game can't connect to the board.
 
-Komut satırı tercih edersen:
+If you prefer the command line:
 
 ```bash
 arduino-cli compile --upload -p COM5 --fqbn esp32:esp32:esp32 esp32_kumanda
 ```
 
-## 3. Oyunu çalıştırma
+## 3. Running the game
 
-1. `oyun/index.html` dosyasını Chrome veya Edge ile aç.
-2. **ESP32'ye Bağlan** butonuna bas ve kartı seç. Kart listede "CP210x" veya "CH340" adıyla görünür.
-3. 1-2 saniye joystick'lere dokunma. Bu sırada orta konum otomatik ayarlanır.
-4. Sol paneldeki çubuklar joystick'leri gösterir. Bir eksen ters çalışıyorsa yanındaki **ters** kutusunu işaretle.
-   - Joystick'ler breadboard'a yan takılıysa X ve Y eksenleri yer değiştirir. **X↔Y** kutularıyla düzeltebilirsin.
-   - Drone ve A380'in ters ayarları ayrı tutulur ve tarayıcıda kaydedilir.
+1. Open `oyun/index.html` in Chrome or Edge.
+2. Click **ESP32'ye Bağlan** ("Connect to ESP32") and pick your board. It shows up as "CP210x" or "CH340".
+3. Don't touch the joysticks for 1-2 seconds while the center position is calibrated automatically.
+4. The bars in the left panel show the joystick axes. If an axis is reversed, tick the **ters** ("invert") box next to it.
+   - If your joysticks are mounted sideways, the X and Y axes are swapped. Fix it with the **X↔Y** boxes.
+   - The drone and the A380 have separate invert settings, saved in the browser.
+   - **Kalibre Et** ("Calibrate") re-centers the joysticks.
 
-Dosyaya çift tıklayınca bağlantı çalışmazsa oyunu yerel bir sunucuyla aç:
+If the connection doesn't work when you open the file directly, serve it locally:
 
 ```bash
 python -m http.server 8765 -d oyun
 ```
 
-Sonra tarayıcıda `http://localhost:8765` adresine git.
+Then open `http://localhost:8765` in your browser.
 
-## Kontroller
+## Controls
 
-Sol joystick butonu ve **C** tuşu kamera değiştirir: takip, FPV/kokpit, kuş bakışı ve otomatik uçan A380.
+The left joystick button (or **C**) switches the camera: chase, FPV/cockpit, top-down, and a camera following the autonomous A380.
 
-Sağ joystick butonu:
-- **Kısa bas** (veya **R**): yeniden başla
-- **~1 sn basılı tut** (veya **V**): drone ile A380 arasında geçiş yap
+Right joystick button:
+- **Short press** (or **R**): restart
+- **Hold for ~1 second** (or **V**): switch between the drone and the A380
 
 ### Drone
 
-| Kontrol | Joystick | Klavye |
-|---------|----------|--------|
-| Yüksel / alçal | Sol joystick yukarı / aşağı | W / S |
-| Sola / sağa dön | Sol joystick sol / sağ | A / D |
-| İleri / geri | Sağ joystick yukarı / aşağı | ↑ / ↓ |
-| Sola / sağa kay | Sağ joystick sol / sağ | ← / → |
+| Action | Joystick | Keyboard |
+|--------|----------|----------|
+| Climb / descend | Left stick up / down | W / S |
+| Turn left / right | Left stick left / right | A / D |
+| Forward / backward | Right stick up / down | ↑ / ↓ |
+| Strafe left / right | Right stick left / right | ← / → |
 
-Joystick ortadayken drone olduğu yerde asılı kalır. **Sarı** halka sıradaki hedeftir. Süre kalkışta başlar, en iyi süre rekor olarak kaydedilir.
+With the sticks centered, the drone hovers in place. The **yellow** ring is your next target. The timer starts at takeoff and your best time is saved as a record.
 
-### A380 (kırmızı kuyruklu)
+### A380 (red tail)
 
-| Kontrol | Joystick | Klavye |
-|---------|----------|--------|
-| Gazı aç / kıs (bırakınca gaz olduğu yerde kalır) | Sol joystick yukarı / aşağı | W / S |
-| Dümen (yerde tekerlekle döner) | Sol joystick sağ / sol | D / A |
-| Burun yukarı / aşağı | Sağ joystick geri çek / ileri it | ↓ / ↑ |
-| Yatış (ne kadar itersen o kadar yatar) | Sağ joystick sağ / sol | → / ← |
+| Action | Joystick | Keyboard |
+|--------|----------|----------|
+| Throttle up / down (stays where you leave it) | Left stick up / down | W / S |
+| Rudder (steers the nose wheel on the ground) | Left stick right / left | D / A |
+| Pitch up / down | Right stick pull back / push forward | ↓ / ↑ |
+| Bank (the further you push, the more it banks) | Right stick right / left | → / ← |
 
-- **Kalkış:** Gazı sonuna kadar aç. Hız **202 km/sa**'i geçince sağ joystick'i hafifçe geri çek.
-- **Dönüş:** Kanatları yatır. Sert dönüşte irtifa kaybedersin, burnu biraz yukarıda tut.
-- **Stall:** Çok yavaşlarsan uçak burun aşağı düşer. Gazı açıp burnu indirerek kurtar.
-- **İniş:** Gazı yaklaşık %10'a indir, piste hizalan ve yavaşça alçal. Dikey hıza göre ⭐⭐⭐ / ⭐⭐ / ⭐ alırsın.
-- **Kaza olan durumlar:** pist dışına iniş, çok sert iniş, kanatlar yatıkken iniş, binaya ya da diğer A380'e çarpma.
+- **Takeoff:** Full throttle. Once you pass **202 km/h**, gently pull back on the right stick.
+- **Turning:** Bank the wings. Steep turns lose altitude, so keep the nose slightly up.
+- **Stall:** If you fly too slowly, the nose drops. Add throttle and lower the nose to recover.
+- **Landing:** Reduce throttle to about 10%, line up with the runway and descend gently. You get ⭐⭐⭐ / ⭐⭐ / ⭐ depending on your vertical speed.
+- **You crash if you:** land off the runway, land too hard, land with the wings banked, or hit a building or the other A380.
 
-## Ayar yapmak
+## Tuning
 
-Oyunun hissini `oyun/index.html` içindeki sabitlerle değiştirebilirsin:
+You can change how the game feels with these constants in `oyun/index.html`:
 
-| Sabit | Ne işe yarar |
-|-------|--------------|
-| `YATAY_IVME`, `DIKEY_HIZ`, `DONUS_HIZI` | Drone'un hızı ve çevikliği |
-| `ITKI`, `VR`, `STALL` | A380'in motor gücü, kalkış hızı ve stall hızı |
-| `DONUS_CARPANI`, `MAX_YATIS` | A380'in ne kadar keskin döndüğü |
-| `OLU_BOLGE` | Joystick ortasındaki tepkisiz bölge |
+| Constant | What it does |
+|----------|--------------|
+| `YATAY_IVME`, `DIKEY_HIZ`, `DONUS_HIZI` | Drone speed and agility |
+| `ITKI`, `VR`, `STALL` | A380 engine thrust, takeoff speed and stall speed |
+| `DONUS_CARPANI`, `MAX_YATIS` | How sharply the A380 turns |
+| `OLU_BOLGE` | Dead zone around the joystick center |
 
-## Seri veri biçimi
+## Serial data format
 
-ESP32 her 20 ms'de bir satır gönderir (115200 baud):
+The ESP32 sends one line every 20 ms (115200 baud):
 
 ```
-J,solX,solY,sagX,sagY,solButon,sagButon
+J,leftX,leftY,rightX,rightY,leftButton,rightButton
 ```
 
-Eksenler 0-4095 arasıdır, butonlar basılıyken 1 olur. Aynı biçimi gönderen başka bir kart (Arduino, Pico vb.) da oyunla çalışır.
+Axes range from 0 to 4095, and buttons are 1 while pressed. Any other board (Arduino, Pico, etc.) that sends the same format works with the game.
 
-## Sorun giderme
+## Troubleshooting
 
-- **Port listesinde kart görünmüyor:** Kablo yalnızca şarj kablosu olabilir, veri taşıyan bir kabloyla dene. Gerekirse CP210x veya CH340 sürücüsünü kur.
-- **"Failed to open serial port":** Arduino Seri Port Ekranı açık kalmış olabilir, kapat.
-- **Araç kendi kendine kayıyor:** Joystick'ler ortadayken **Kalibre Et**'e bas.
-- **Bir eksen hiç hareket etmiyor:** O eksenin kablosunu ve GPIO numarasını kontrol et.
-- **Sahne boş, sadece paneller görünüyor:** İnternet bağlantısını kontrol et, Three.js CDN'den yükleniyor.
+- **The board doesn't show up in the port list:** Your cable may be charge-only, so try one that carries data. If needed, install the CP210x or CH340 driver.
+- **"Failed to open serial port":** The Arduino Serial Monitor may still be open. Close it.
+- **The vehicle drifts on its own:** Center the joysticks and click **Kalibre Et** ("Calibrate").
+- **An axis doesn't move at all:** Check that axis's wire and GPIO number.
+- **The scene is empty and only the panels show:** Check your internet connection, because Three.js is loaded from a CDN.
