@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drone Pilotu</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1020; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  canvas { display: block; }
+  .panel { position: absolute; background: rgba(10, 16, 32, 0.72); border: 1px solid rgba(255,255,255,0.12); border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(4px); }
+  #ust { top: 12px; left: 12px; min-width: 250px; }
+  #ust h1 { font-size: 16px; margin: 0 0 8px; letter-spacing: .5px; }
+  #durum { font-size: 13px; margin-bottom: 8px; }
+  .nokta { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e5484d; margin-right: 6px; vertical-align: middle; }
+  .nokta.bagli { background: #30a46c; }
+  button { background: #3b82f6; color: #fff; border: 0; border-radius: 6px; padding: 7px 11px; font-size: 13px; cursor: pointer; margin: 2px 4px 2px 0; }
+  button:hover { background: #2563eb; }
+  button.ikincil { background: #374151; }
+  button.ikincil:hover { background: #4b5563; }
+  .eksen { display: grid; grid-template-columns: 70px 1fr 38px; align-items: center; gap: 6px; font-size: 12px; margin-top: 4px; }
+  .cubuk { position: relative; height: 8px; background: #1f2937; border-radius: 4px; overflow: hidden; }
+  .cubuk i { position: absolute; top: 0; bottom: 0; background: #60a5fa; }
+  .cubuk::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #9ca3af; }
+  label.ters { font-size: 11px; color: #9ca3af; cursor: pointer; }
+  #sag { top: 12px; right: 12px; text-align: right; min-width: 170px; }
+  #sag .buyuk { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #sag .kucuk { font-size: 13px; color: #cbd5e1; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #alt { bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #cbd5e1; text-align: center; }
+  #mesaj { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 40px; font-weight: 800; text-shadow: 0 4px 20px rgba(0,0,0,.6); pointer-events: none; text-align: center; opacity: 0; transition: opacity .3s; }
+  #mesaj small { display: block; font-size: 18px; font-weight: 500; margin-top: 8px; }
+  #uyari { color: #fbbf24; font-size: 12px; margin-top: 6px; display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="ust" class="panel">
+  <h1>🚁 DRONE PİLOTU</h1>
+  <div id="durum"><span class="nokta" id="nokta"></span><span id="durumYazi">Klavye modu</span></div>
+  <button id="baglanBtn">ESP32'ye Bağlan</button>
+  <button id="kalibreBtn" class="ikincil">Kalibre Et</button>
+  <div id="uyari">Bu tarayıcı Web Serial desteklemiyor. Chrome veya Edge kullan.</div>
+  <div id="eksenler"></div>
+</div>
+
+<div id="sag" class="panel">
+  <div class="buyuk" id="sure">0.00</div>
+  <div class="kucuk" id="halka">Halka 0 / 0</div>
+  <div class="kucuk" id="rekor">Rekor: -</div>
+  <div class="kucuk" id="irtifa">İrtifa 0.0 m · Hız 0.0 m/s</div>
+  <div class="kucuk" id="ucakDurum">✈ A380</div>
+</div>
+
+<div id="alt" class="panel">
+  Sol joystick: yükseklik + dönüş · Sağ joystick: ileri/geri + sağ/sol · Sol buton: kamera (4 mod, sonuncusu A380) · Sağ buton: yeniden başla<br>
+  Klavye: W/S yükseklik · A/D dönüş · Ok tuşları hareket · C kamera · R yeniden başla
+</div>
+
+<div id="mesaj"></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------- Girdi
+const EKSENLER = [
+  { ad: 'Sol X', anahtar: 'lx' },
+  { ad: 'Sol Y', anahtar: 'ly' },
+  { ad: 'Sağ X', anahtar: 'rx' },
+  { ad: 'Sağ Y', anahtar: 'ry' },
+];
+const OLU_BOLGE = 0.08;
+// Her aracın kendi "ters" ayarı var; araç değişince kutular da değişir
+const TERS_VARSAYILAN = {
+  drone: { lx: true, ly: true, rx: true, ry: true },
+  ucak: { lx: false, ly: true, rx: true, ry: true },
+};
+const tersAyar = {};
+for (const a of ['drone', 'ucak']) {
+  tersAyar[a] = Object.assign({}, TERS_VARSAYILAN[a], JSON.parse(localStorage.getItem('ters_' + a) || '{}'));
+}
+let ters = tersAyar.drone;
+const tersKutulari = {};
+function tersKutulariniGoster() {
+  EKSENLER.forEach(e => (tersKutulari[e.anahtar].checked = ters[e.anahtar]));
+}
+
+const ham = { lx: 2048, ly: 2048, rx: 2048, ry: 2048, lb: 0, rb: 0 };
+const kalibrasyon = {};
+function kalibrasyonSifirla() {
+  EKSENLER.forEach(e => {
+    const m = ham[e.anahtar];
+    kalibrasyon[e.anahtar] = { merkez: m, min: Math.max(0, m - 1500), max: Math.min(4095, m + 1500) };
+  });
+}
+kalibrasyonSifirla();
+
+let sonVeri = 0;
+let ilkVeriSayaci = 0;
+
+function normalize(anahtar) {
+  const k = kalibrasyon[anahtar];
+  const v = ham[anahtar];
+  if (v < k.min) k.min = v;
+  if (v > k.max) k.max = v;
+  let n = v >= k.merkez ? (v - k.merkez) / Math.max(1, k.max - k.merkez)
+                        : (v - k.merkez) / Math.max(1, k.merkez - k.min);
+  n = Math.max(-1, Math.min(1, n));
+  if (Math.abs(n) < OLU_BOLGE) n = 0;
+  else n = Math.sign(n) * (Math.abs(n) - OLU_BOLGE) / (1 - OLU_BOLGE);
+  return n;
+}
+
+// Joystick breadboard'a yan takılıysa X ve Y yer değiştirir
+const degis = Object.assign({ sol: true, sag: true }, JSON.parse(localStorage.getItem('drone_degis') || '{}'));
+
+// Eksen göstergeleri
+const eksenKutusu = document.getElementById('eksenler');
+const cubuklar = {};
+EKSENLER.forEach(e => {
+  const satir = document.createElement('div');
+  satir.className = 'eksen';
+  satir.innerHTML = `<span>${e.ad}</span><div class="cubuk"><i></i></div>
+    <label class="ters"><input type="checkbox" ${ters[e.anahtar] ? 'checked' : ''}> ters</label>`;
+  tersKutulari[e.anahtar] = satir.querySelector('input');
+  tersKutulari[e.anahtar].addEventListener('change', ev => {
+    ters[e.anahtar] = ev.target.checked;
+    localStorage.setItem('ters_' + arac, JSON.stringify(ters));
+  });
+  cubuklar[e.anahtar] = satir.querySelector('i');
+  eksenKutusu.appendChild(satir);
+});
+const degisSatir = document.createElement('div');
+degisSatir.style.cssText = 'margin-top:8px;font-size:12px;display:flex;gap:12px';
+[['sol', 'Sol X↔Y'], ['sag', 'Sağ X↔Y']].forEach(([k, ad]) => {
+  const l = document.createElement('label');
+  l.style.cursor = 'pointer';
+  l.innerHTML = `<input type="checkbox" ${degis[k] ? 'checked' : ''}> ${ad}`;
+  l.querySelector('input').addEventListener('change', ev => {
+    degis[k] = ev.target.checked;
+    localStorage.setItem('drone_degis', JSON.stringify(degis));
+  });
+  degisSatir.appendChild(l);
+});
+eksenKutusu.appendChild(degisSatir);
+function cubukGuncelle(anahtar, v) {
+  const el = cubuklar[anahtar];
+  const yuzde = Math.abs(v) * 50;
+  el.style.left = (v < 0 ? 50 - yuzde : 50) + '%';
+  el.style.width = yuzde + '%';
+}
+
+// Klavye
+const tuslar = new Set();
+addEventListener('keydown', e => {
+  tuslar.add(e.code);
+  if (e.code === 'KeyC') kameraDegistir();
+  if (e.code === 'KeyR') sifirla();
+  if (e.code === 'KeyV') aracDegistir();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+});
+addEventListener('keyup', e => tuslar.delete(e.code));
+const tus = (a, b) => (tuslar.has(a) ? 1 : 0) - (tuslar.has(b) ? 1 : 0);
+
+// Web Serial
+const durumYazi = document.getElementById('durumYazi');
+const nokta = document.getElementById('nokta');
+let port = null;
+
+if (!('serial' in navigator)) {
+  document.getElementById('uyari').style.display = 'block';
+  document.getElementById('baglanBtn').disabled = true;
+}
+
+document.getElementById('baglanBtn').addEventListener('click', async () => {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    durumYazi.textContent = 'Bağlandı, joystick\'lere dokunma...';
+    ilkVeriSayaci = 0;
+    seriOku();
+  } catch (err) {
+    durumYazi.textContent = 'Bağlantı başarısız: ' + err.message;
+  }
+});
+document.getElementById('kalibreBtn').addEventListener('click', () => {
+  kalibrasyonSifirla();
+  mesajGoster('Kalibre edildi', 'Joystick\'leri bırakılmış konumda tut', 1500);
+});
+
+let oncekiLb = 0, oncekiRb = 0, sagBasis = 0, sagUzun = false;
+function satirIsle(satir) {
+  const p = satir.trim().split(',');
+  if (p[0] !== 'J' || p.length < 7) return;
+  const s = p.slice(1).map(Number);
+  if (s.some(isNaN)) return;
+  [ham.lx, ham.ly, ham.rx, ham.ry, ham.lb, ham.rb] = s;
+  sonVeri = performance.now();
+  // İlk 15 örnekten sonra merkezi otomatik kalibre et
+  if (++ilkVeriSayaci === 15) {
+    kalibrasyonSifirla();
+    durumYazi.textContent = 'ESP32 bağlı';
+  }
+  if (ham.lb && !oncekiLb) kameraDegistir();
+  // Sağ buton: kısa bas = yeniden başla, basılı tut = araç değiştir
+  const simdi = performance.now();
+  if (ham.rb && !oncekiRb) { sagBasis = simdi; sagUzun = false; }
+  if (ham.rb && !sagUzun && simdi - sagBasis > 700) { sagUzun = true; aracDegistir(); }
+  if (!ham.rb && oncekiRb && !sagUzun) sifirla();
+  oncekiLb = ham.lb; oncekiRb = ham.rb;
+}
+
+async function seriOku() {
+  const cozucu = new TextDecoderStream();
+  const kapanis = port.readable.pipeTo(cozucu.writable).catch(() => {});
+  const okuyucu = cozucu.readable.getReader();
+  let tampon = '';
+  try {
+    while (true) {
+      const { value, done } = await okuyucu.read();
+      if (done) break;
+      tampon += value;
+      let i;
+      while ((i = tampon.indexOf('\n')) >= 0) {
+        satirIsle(tampon.slice(0, i));
+        tampon = tampon.slice(i + 1);
+      }
+    }
+  } catch (err) {
+    console.warn(err);
+  } finally {
+    okuyucu.releaseLock();
+    await kapanis;
+    durumYazi.textContent = 'Bağlantı koptu - klavye modu';
+  }
+}
+
+function girdiOku() {
+  const espAktif = performance.now() - sonVeri < 500 && ilkVeriSayaci >= 15;
+  nokta.classList.toggle('bagli', espAktif);
+  let g;
+  if (espAktif) {
+    g = { lx: normalize('lx'), ly: normalize('ly'), rx: normalize('rx'), ry: normalize('ry') };
+    if (degis.sol) [g.lx, g.ly] = [g.ly, g.lx];
+    if (degis.sag) [g.rx, g.ry] = [g.ry, g.rx];
+    EKSENLER.forEach(e => { if (ters[e.anahtar]) g[e.anahtar] = -g[e.anahtar]; });
+  } else {
+    g = { lx: tus('KeyD', 'KeyA'), ly: tus('KeyW', 'KeyS'), rx: tus('ArrowRight', 'ArrowLeft'), ry: tus('ArrowUp', 'ArrowDown') };
+  }
+  EKSENLER.forEach(e => cubukGuncelle(e.anahtar, g[e.anahtar]));
+  return g;
+}
+
+// ---------------------------------------------------------------- Sahne
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const sahne = new THREE.Scene();
+sahne.background = new THREE.Color(0x87b8e8);
+sahne.fog = new THREE.Fog(0x87b8e8, 80, 340);
+
+const kamera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 900);
+addEventListener('resize', () => {
+  kamera.aspect = innerWidth / innerHeight;
+  kamera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+sahne.add(new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.9));
+const gunes = new THREE.DirectionalLight(0xffffff, 1.6);
+gunes.position.set(80, 140, 60);
+gunes.castShadow = true;
+gunes.shadow.mapSize.set(4096, 4096);
+Object.assign(gunes.shadow.camera, { left: -230, right: 230, top: 230, bottom: -230, far: 450 });
+sahne.add(gunes);
+
+// Zemin
+const zemin = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ color: 0x5c9e3f }));
+zemin.rotation.x = -Math.PI / 2;
+zemin.receiveShadow = true;
+sahne.add(zemin);
+const izgara = new THREE.GridHelper(1400, 280, 0x4a8233, 0x4a8233);
+izgara.position.y = 0.01;
+sahne.add(izgara);
+
+// Kalkış pisti
+const pist = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 0.1, 32), new THREE.MeshStandardMaterial({ color: 0x374151 }));
+pist.position.y = 0.05;
+pist.receiveShadow = true;
+sahne.add(pist);
+const hHarf = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.5, 32), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+hHarf.rotation.x = -Math.PI / 2;
+hHarf.position.y = 0.11;
+sahne.add(hHarf);
+
+// Rastgele ama sabit üretim
+let tohum = 7;
+const rast = () => (tohum = (tohum * 16807) % 2147483647) / 2147483647;
+
+// Halka parkuru
+const HALKA_YARICAP = 3;
+const parkur = [];
+for (let i = 0; i < 12; i++) {
+  const aci = (i / 12) * Math.PI * 2 + 0.3;
+  const r = 45 + Math.sin(i * 1.7) * 20;
+  parkur.push(new THREE.Vector3(Math.sin(aci) * r, 5 + rast() * 12, -Math.cos(aci) * r - 10));
+}
+const halkalar = parkur.map((konum, i) => {
+  const sonraki = parkur[(i + 1) % parkur.length];
+  const onceki = i === 0 ? new THREE.Vector3(0, 3, 0) : parkur[i - 1];
+  const yon = new THREE.Vector3().subVectors(sonraki, onceki).setY(0).normalize();
+  const mesh = new THREE.Mesh(
+    new THREE.TorusGeometry(HALKA_YARICAP, 0.25, 12, 40),
+    new THREE.MeshStandardMaterial({ color: 0x9ca3af, emissive: 0x000000 })
+  );
+  mesh.position.copy(konum);
+  mesh.lookAt(konum.clone().add(yon));
+  mesh.castShadow = true;
+  sahne.add(mesh);
+  return { mesh, konum, normal: yon, oncekiTaraf: 0 };
+});
+
+// Binalar ve ağaçlar (parkurdan uzak)
+const engeller = [];
+function parkuraYakin(x, z, mesafe) {
+  if (Math.hypot(x, z) < 12) return true;
+  if (x > 80) return true; // havalimanı bölgesi
+
+  return parkur.some(p => Math.hypot(p.x - x, p.z - z) < mesafe);
+}
+const binaRenkleri = [0xe5e7eb, 0xd6d3d1, 0x93c5fd, 0xfca5a5, 0xfde68a];
+for (let i = 0; i < 70; i++) {
+  const x = (rast() - 0.5) * 260, z = (rast() - 0.5) * 260;
+  if (parkuraYakin(x, z, 12)) continue;
+  const g = 4 + rast() * 6, d = 4 + rast() * 6, y = 4 + rast() * 22;
+  const bina = new THREE.Mesh(new THREE.BoxGeometry(g, y, d),
+    new THREE.MeshStandardMaterial({ color: binaRenkleri[Math.floor(rast() * binaRenkleri.length)] }));
+  bina.position.set(x, y / 2, z);
+  bina.castShadow = bina.receiveShadow = true;
+  sahne.add(bina);
+  engeller.push(new THREE.Box3().setFromObject(bina));
+}
+const govdeMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+const yaprakMat = new THREE.MeshStandardMaterial({ color: 0x166534 });
+for (let i = 0; i < 90; i++) {
+  const x = (rast() - 0.5) * 300, z = (rast() - 0.5) * 300;
+  if (parkuraYakin(x, z, 7)) continue;
+  const agac = new THREE.Group();
+  const govde = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2), govdeMat);
+  govde.position.y = 1;
+  const tepe = new THREE.Mesh(new THREE.ConeGeometry(1.8, 4, 8), yaprakMat);
+  tepe.position.y = 4;
+  govde.castShadow = tepe.castShadow = true;
+  agac.add(govde, tepe);
+  agac.position.set(x, 0, z);
+  sahne.add(agac);
+  engeller.push(new THREE.Box3(new THREE.Vector3(x - 1.3, 0, z - 1.3), new THREE.Vector3(x + 1.3, 6, z + 1.3)));
+}
+
+// ---------------------------------------------------------------- Havalimanı
+const PIST_X = 120;
+const TAKSI_X = PIST_X + 35;
+function kutu(g, y, d, renk, x, py, z, opts = {}) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(g, y, d),
+    new THREE.MeshStandardMaterial({ color: renk, ...opts }));
+  m.position.set(x, py, z);
+  m.receiveShadow = true;
+  sahne.add(m);
+  return m;
+}
+// Pist, kenar çizgileri, orta çizgi ve eşik işaretleri
+kutu(18, 0.06, 270, 0x2b2f36, PIST_X, 0.03, 0);
+kutu(0.4, 0.02, 266, 0xf8fafc, PIST_X - 8, 0.07, 0);
+kutu(0.4, 0.02, 266, 0xf8fafc, PIST_X + 8, 0.07, 0);
+for (let z = -120; z <= 120; z += 16) kutu(0.5, 0.02, 7, 0xf8fafc, PIST_X, 0.07, z);
+[-1, 1].forEach(s => {
+  for (let i = 0; i < 8; i++) {
+    const x = PIST_X - 7 + i * 2 + (i >= 4 ? 0.8 : -0.8) * 0.5;
+    kutu(0.9, 0.02, 10, 0xf8fafc, x, 0.07, s * 125);
+  }
+});
+// Pist kenar ışıkları
+const isikMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+const isikGeo = new THREE.SphereGeometry(0.25, 8, 6);
+for (let z = -130; z <= 130; z += 13) {
+  [-9.5, 9.5].forEach(dx => {
+    const l = new THREE.Mesh(isikGeo, isikMat);
+    l.position.set(PIST_X + dx, 0.25, z);
+    sahne.add(l);
+  });
+}
+// Taksi yolu ve bağlantılar (sarı orta çizgili)
+kutu(9, 0.05, 200, 0x3a3f47, TAKSI_X, 0.025, 5);
+kutu(0.25, 0.02, 200, 0xfacc15, TAKSI_X, 0.06, 5);
+[-82, 112].forEach(z => {
+  kutu(TAKSI_X - PIST_X, 0.05, 9, 0x3a3f47, (PIST_X + TAKSI_X) / 2, 0.026, z);
+  kutu(TAKSI_X - PIST_X, 0.02, 0.25, 0xfacc15, (PIST_X + TAKSI_X) / 2, 0.061, z);
+});
+// Apron, terminal ve kontrol kulesi
+kutu(45, 0.05, 140, 0x4b5563, TAKSI_X + 30, 0.02, 0);
+const terminal = kutu(18, 12, 100, 0x93c5fd, TAKSI_X + 48, 6, 0, { metalness: 0.4, roughness: 0.2 });
+terminal.castShadow = true;
+kutu(20, 1, 102, 0xe5e7eb, TAKSI_X + 48, 12.5, 0).castShadow = true;
+engeller.push(new THREE.Box3().setFromObject(terminal).expandByVector(new THREE.Vector3(1, 1, 1)));
+const kuleX = TAKSI_X + 28, kuleZ = -85;
+const kuleGovde = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.6, 26, 16), new THREE.MeshStandardMaterial({ color: 0xe5e7eb }));
+kuleGovde.position.set(kuleX, 13, kuleZ);
+const kuleKabin = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 3.5, 4, 12),
+  new THREE.MeshStandardMaterial({ color: 0x0f766e, metalness: 0.5, roughness: 0.15 }));
+kuleKabin.position.set(kuleX, 28, kuleZ);
+const kuleCati = new THREE.Mesh(new THREE.CylinderGeometry(1, 4.8, 1.5, 12), new THREE.MeshStandardMaterial({ color: 0x9ca3af }));
+kuleCati.position.set(kuleX, 30.7, kuleZ);
+kuleGovde.castShadow = kuleKabin.castShadow = true;
+sahne.add(kuleGovde, kuleKabin, kuleCati);
+engeller.push(new THREE.Box3(new THREE.Vector3(kuleX - 2.6, 0, kuleZ - 2.6), new THREE.Vector3(kuleX + 2.6, 26, kuleZ + 2.6)));
+engeller.push(new THREE.Box3(new THREE.Vector3(kuleX - 4.8, 26, kuleZ - 4.8), new THREE.Vector3(kuleX + 4.8, 31.5, kuleZ + 4.8)));
+
+// ---------------------------------------------------------------- A380 modeli
+// Burun -Z yönüne bakar, tekerlekler y=0'da
+function a380Yap(kuyrukRengi = 0x1e3a8a) {
+  const ucak = new THREE.Group();
+  ucak.rotation.order = 'YXZ';
+  const beyaz = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.1 });
+  const lacivert = new THREE.MeshStandardMaterial({ color: kuyrukRengi, roughness: 0.4 });
+  const gri = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.4, metalness: 0.3 });
+  const cam = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.6 });
+  const lastik = new THREE.MeshStandardMaterial({ color: 0x111111 });
+  const GY = 3.3; // gövde merkez yüksekliği
+  const ekle = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    ucak.add(m);
+    return m;
+  };
+
+  // Çift katlı gövde (yüksekliği genişliğinden fazla)
+  const govdeGeo = new THREE.CylinderGeometry(2.1, 2.1, 28, 28).rotateX(Math.PI / 2).scale(0.9, 1.15, 1);
+  ekle(govdeGeo, beyaz, 0, GY, 0);
+  ekle(new THREE.SphereGeometry(2.1, 28, 18).scale(0.9, 1.15, 1.7), beyaz, 0, GY, -14);
+  ekle(new THREE.CylinderGeometry(0.35, 2.1, 7, 28).rotateX(Math.PI / 2).scale(0.9, 1.15, 1), beyaz, 0, GY + 0.5, 17.5);
+  // Göbek şeridi
+  ekle(new THREE.CylinderGeometry(2.12, 2.12, 26, 28, 1, true, -Math.PI * 0.2, Math.PI * 0.4)
+    .rotateX(Math.PI / 2).scale(0.9, 1.15, 1), lacivert, 0, GY, 0);
+  // Kokpit camı ve iki kat pencere sırası
+  ekle(new THREE.BoxGeometry(1.7, 0.45, 0.8).rotateX(-0.5), cam, 0, GY + 1.25, -16.3);
+  [[GY + 1.1, 1.68], [GY - 0.2, 1.88]].forEach(([y, x]) => {
+    [-1, 1].forEach(s => ekle(new THREE.BoxGeometry(0.05, 0.28, 23), cam, s * x, y, -0.5));
+  });
+
+  // Ok açılı kanatlar
+  const kanatY = GY - 1.0;
+  [-1, 1].forEach(s => {
+    const sekil = new THREE.Shape();
+    sekil.moveTo(0, -4); sekil.lineTo(s * 19.5, 6.5); sekil.lineTo(s * 19.5, 8.6); sekil.lineTo(0, 7);
+    const kanat = ekle(new THREE.ExtrudeGeometry(sekil, { depth: 0.45, bevelEnabled: false }).rotateX(Math.PI / 2), beyaz, 0, kanatY + 0.2, 0);
+    kanat.rotation.z = s * 0.05;
+    ekle(new THREE.BoxGeometry(0.15, 2.2, 1.8), lacivert, s * 19.6, kanatY + 2, 7.8); // kanatçık
+    // Motorlar
+    [6.5, 12].forEach(ax => {
+      const onKenarZ = -4 + (ax / 19.5) * 10.5;
+      const motorZ = onKenarZ - 0.8;
+      ekle(new THREE.CylinderGeometry(0.95, 0.8, 4.2, 20).rotateX(Math.PI / 2), gri, s * ax, kanatY - 1.1, motorZ);
+      ekle(new THREE.CircleGeometry(0.85, 20).rotateY(Math.PI), cam, s * ax, kanatY - 1.1, motorZ - 2.11);
+      ekle(new THREE.BoxGeometry(0.3, 0.9, 3), gri, s * ax, kanatY - 0.3, motorZ + 0.8);
+    });
+  });
+
+  // Dikey kuyruk (lacivert) ve yatay stabilizeler
+  const dikey = new THREE.Shape();
+  dikey.moveTo(-11.5, 0); dikey.lineTo(-18.6, 0); dikey.lineTo(-19.6, 9.5); dikey.lineTo(-16.6, 9.5);
+  ekle(new THREE.ExtrudeGeometry(dikey, { depth: 0.35, bevelEnabled: false }).rotateY(Math.PI / 2), lacivert, -0.17, GY + 1.6, 0);
+  [-1, 1].forEach(s => {
+    const yatay = new THREE.Shape();
+    yatay.moveTo(0, 12.5); yatay.lineTo(s * 7.5, 16.6); yatay.lineTo(s * 7.5, 18.3); yatay.lineTo(0, 18.5);
+    ekle(new THREE.ExtrudeGeometry(yatay, { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2), beyaz, 0, GY + 0.9, 0);
+  });
+
+  // İniş takımları
+  const takim = new THREE.Group();
+  ucak.add(takim);
+  const tekerGeo = new THREE.CylinderGeometry(0.6, 0.6, 0.5, 14).rotateZ(Math.PI / 2);
+  const dikmeGeo = new THREE.CylinderGeometry(0.12, 0.12, 1.2, 6);
+  [[0, -11], [-1.6, 1.5], [1.6, 1.5], [-3.4, 0.5], [3.4, 0.5], [-1.6, 4], [1.6, 4]].forEach(([x, z]) => {
+    const t = new THREE.Mesh(tekerGeo, lastik);
+    t.position.set(x, 0.6, z);
+    const d = new THREE.Mesh(dikmeGeo, gri);
+    d.position.set(x, 1.4, z);
+    takim.add(t, d);
+  });
+
+  // Yanıp sönen ışıklar
+  const isiklar = [
+    ekle(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }), -19.7, kanatY + 0.3, 7),
+    ekle(new THREE.SphereGeometry(0.2, 8, 6), new THREE.MeshBasicMaterial({ color: 0x22c55e }), 19.7, kanatY + 0.3, 7),
+    ekle(new THREE.SphereGeometry(0.25, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, GY + 2.5, -2),
+  ];
+  return { ucak, takim, isiklar };
+}
+const { ucak, takim: ucakTakim, isiklar: ucakIsiklar } = a380Yap();
+sahne.add(ucak);
+
+// İkinci pist (doğu-batı yönünde): oyuncunun A380'i buradan kalkar
+const PIST2_X = 150, PIST2_Z = -200;
+kutu(270, 0.06, 18, 0x2b2f36, PIST2_X, 0.03, PIST2_Z);
+kutu(266, 0.02, 0.4, 0xf8fafc, PIST2_X, 0.07, PIST2_Z - 8);
+kutu(266, 0.02, 0.4, 0xf8fafc, PIST2_X, 0.07, PIST2_Z + 8);
+for (let x = PIST2_X - 120; x <= PIST2_X + 120; x += 16) kutu(7, 0.02, 0.5, 0xf8fafc, x, 0.07, PIST2_Z);
+[-1, 1].forEach(s => {
+  for (let i = 0; i < 8; i++) kutu(10, 0.02, 0.9, 0xf8fafc, PIST2_X + s * 125, 0.07, PIST2_Z - 7 + i * 2 + (i >= 4 ? 0.4 : -0.4));
+});
+for (let x = PIST2_X - 130; x <= PIST2_X + 130; x += 13) {
+  [-9.5, 9.5].forEach(dz => {
+    const l = new THREE.Mesh(isikGeo, isikMat);
+    l.position.set(x, 0.25, PIST2_Z + dz);
+    sahne.add(l);
+  });
+}
+kutu(9, 0.05, 96, 0x3a3f47, TAKSI_X, 0.025, -143);   // iki pisti bağlayan taksi yolu
+kutu(0.25, 0.02, 96, 0xfacc15, TAKSI_X, 0.06, -143);
+
+function pisteMi(x, z) {
+  return (Math.abs(x - PIST_X) < 9.5 && Math.abs(z) < 136)
+      || (Math.abs(z - PIST2_Z) < 9.5 && Math.abs(x - PIST2_X) < 136)
+      || (Math.abs(x - TAKSI_X) < 5 && z > -195 && z < 106);
+}
+
+const { ucak: oyuncuUcak, takim: oyuncuTakim, isiklar: oyuncuIsiklar } = a380Yap(0xb91c1c);
+sahne.add(oyuncuUcak);
+
+// Kaza patlaması
+const patlama = new THREE.Group();
+const ates = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true }));
+const duman = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0x374151, transparent: true }));
+patlama.add(ates, duman);
+patlama.visible = false;
+sahne.add(patlama);
+
+// ---------------------------------------------------------------- Drone modeli
+const drone = new THREE.Group();
+const govdeModel = new THREE.Group();
+drone.add(govdeModel);
+const koyu = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.3, roughness: 0.5 });
+const kirmizi = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+const govdeKutu = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.2, 0.8), koyu);
+govdeKutu.castShadow = true;
+govdeModel.add(govdeKutu);
+const burun = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.15), kirmizi);
+burun.position.set(0, 0.05, -0.45);
+govdeModel.add(burun);
+const pervaneler = [];
+[[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz], i) => {
+  const kol = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.9), koyu);
+  kol.position.set(sx * 0.35, 0, sz * 0.35);
+  kol.rotation.y = sx * sz * Math.PI / 4;
+  kol.castShadow = true;
+  govdeModel.add(kol);
+  const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 12), koyu);
+  motor.position.set(sx * 0.62, 0.06, sz * 0.62);
+  govdeModel.add(motor);
+  const pervane = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.01, 0.06),
+    new THREE.MeshStandardMaterial({ color: sz < 0 ? 0xef4444 : 0xe5e7eb, transparent: true, opacity: 0.85 }));
+  pervane.position.set(sx * 0.62, 0.14, sz * 0.62);
+  pervane.userData.yon = i % 2 ? 1 : -1;
+  govdeModel.add(pervane);
+  pervaneler.push(pervane);
+});
+sahne.add(drone);
+
+// ---------------------------------------------------------------- Oyun durumu
+const KONUM_BASLANGIC = new THREE.Vector3(0, 0.3, 0);
+const durum = {
+  konum: KONUM_BASLANGIC.clone(),
+  hiz: new THREE.Vector3(),
+  yaw: 0, egimX: 0, egimZ: 0,
+  sonrakiHalka: 0, baslangic: 0, bitis: 0, basladi: false,
+};
+let rekor = parseFloat(localStorage.getItem('drone_rekor')) || null;
+let kameraModu = 0; // 0 takip, 1 FPV, 2 yukarıdan
+
+const mesajEl = document.getElementById('mesaj');
+let mesajZamanlayici;
+function mesajGoster(baslik, alt = '', ms = 1200) {
+  mesajEl.innerHTML = baslik + (alt ? `<small>${alt}</small>` : '');
+  mesajEl.style.opacity = 1;
+  clearTimeout(mesajZamanlayici);
+  mesajZamanlayici = setTimeout(() => (mesajEl.style.opacity = 0), ms);
+}
+function kameraDegistir() {
+  kameraModu = (kameraModu + 1) % 4;
+  const adlar = arac === 'ucak'
+    ? ['Takip kamerası', 'Kokpit', 'Kuş bakışı', 'Diğer A380']
+    : ['Takip kamerası', 'FPV kamera', 'Kuş bakışı', 'A380 kamerası'];
+  mesajGoster(adlar[kameraModu], '', 800);
+}
+function halkaRenkleri() {
+  halkalar.forEach((h, i) => {
+    const m = h.mesh.material;
+    if (i < durum.sonrakiHalka) { m.color.set(0x22c55e); m.emissive.set(0x052e16); }
+    else if (i === durum.sonrakiHalka) { m.color.set(0xfacc15); m.emissive.set(0x713f12); }
+    else { m.color.set(0x9ca3af); m.emissive.set(0x000000); }
+  });
+}
+function yenidenBasla() {
+  durum.konum.copy(KONUM_BASLANGIC);
+  durum.hiz.set(0, 0, 0);
+  durum.yaw = durum.egimX = durum.egimZ = 0;
+  durum.sonrakiHalka = 0;
+  durum.basladi = false;
+  durum.bitis = 0;
+  halkalar.forEach(h => (h.oncekiTaraf = 0));
+  halkaRenkleri();
+  mesajGoster('Hazır!', 'Sarı halkadan geç, süre kalkışta başlar', 1800);
+}
+yenidenBasla();
+
+// ---------------------------------------------------------------- A380 uçuş döngüsü
+// Pistte bekle → kalk → şehrin üzerinde tur → in → taksi yolundan başa dön
+const ucakRota = [
+  { p: [PIST_X, 0, -20], h: 34, yer: true, ad: 'Kalkış yapıyor' },
+  { p: [PIST_X, 40, -170], h: 38, ad: 'Tırmanıyor' },
+  { p: [-40, 50, -230], h: 38, ad: 'Şehrin üzerinde' },
+  { p: [-190, 50, -60], h: 38, ad: 'Şehrin üzerinde' },
+  { p: [-160, 50, 150], h: 36, ad: 'Şehrin üzerinde' },
+  { p: [20, 45, 400], h: 34, ad: 'İnişe hazırlanıyor' },
+  { p: [PIST_X, 32, 360], h: 30, ad: 'Son yaklaşma' },
+  { p: [PIST_X, 14, 210], h: 28, ad: 'Son yaklaşma' },
+  { p: [PIST_X, 0, 105], h: 26, ad: 'İniyor' },
+  { p: [PIST_X, 0, -62], h: 6, yer: true, ad: 'Yavaşlıyor' },
+  { p: [TAKSI_X, 0, -82], h: 7, yer: true, ad: 'Taksi yapıyor' },
+  { p: [TAKSI_X, 0, 100], h: 8, yer: true, ad: 'Taksi yapıyor' },
+  { p: [PIST_X + 14, 0, 118], h: 4, yer: true, ad: 'Taksi yapıyor' },
+  { p: [PIST_X, 0, 100], h: 2, yer: true, ad: 'Pistte bekliyor', bekle: 8 },
+].map(w => ({ ...w, p: new THREE.Vector3(...w.p) }));
+
+const ucakDurum = {
+  hedef: ucakRota.length - 1, hiz: 0, vy: 0, yaw: 0, egim: 0, yatis: 0,
+  bekleme: 8, hizVektor: new THREE.Vector3(), ad: 'Pistte bekliyor',
+};
+ucak.position.copy(ucakRota[ucakRota.length - 1].p);
+
+function aciFarki(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function ucakGuncelle(dt, simdi) {
+  const u = ucakDurum;
+  const onceki = ucak.position.clone();
+  let donusHizi = 0;
+
+  if (u.bekleme > 0) {
+    // Pist başında bekle, burnu kuzeye çevir
+    u.bekleme -= dt;
+    u.hiz = 0;
+    u.ad = 'Kalkışa hazırlanıyor';
+    const fark = aciFarki(0, u.yaw);
+    u.yaw += Math.sign(fark) * Math.min(Math.abs(fark), 0.4 * dt);
+    if (u.bekleme <= 0) u.hedef = 0;
+  } else {
+    const w = ucakRota[u.hedef];
+    u.ad = w.ad;
+    const dx = w.p.x - ucak.position.x, dz = w.p.z - ucak.position.z;
+    // Yön: hedefe doğru, sınırlı dönüş hızıyla
+    const hedefYaw = Math.atan2(-dx, -dz);
+    const maxDonus = (ucak.position.y < 0.5 ? 0.6 : 0.5) * dt;
+    const fark = aciFarki(hedefYaw, u.yaw);
+    const adim = Math.sign(fark) * Math.min(Math.abs(fark), maxDonus);
+    u.yaw += adim;
+    donusHizi = adim / dt;
+    // Hız
+    const ivme = w.h > u.hiz ? 5 : (ucak.position.y < 0.5 ? 4 : 3);
+    u.hiz += Math.sign(w.h - u.hiz) * Math.min(Math.abs(w.h - u.hiz), ivme * dt);
+    // Yükseklik: yerdeyken kalkış hızına ulaşmadan yükselme
+    let hedefVy = THREE.MathUtils.clamp((w.p.y - ucak.position.y) * 0.45, -5, 7);
+    if (ucak.position.y < 0.5 && u.hiz < 27 && hedefVy > 0) hedefVy = 0;
+    if (w.p.y === 0 && ucak.position.y < 4) hedefVy = Math.min(hedefVy, -1.2); // tekerlekleri yere koy
+    u.vy += (hedefVy - u.vy) * Math.min(1, 2 * dt);
+    // İlerle
+    ucak.position.x += -Math.sin(u.yaw) * u.hiz * dt;
+    ucak.position.z += -Math.cos(u.yaw) * u.hiz * dt;
+    ucak.position.y = Math.max(0, ucak.position.y + u.vy * dt);
+    if (ucak.position.y === 0 && u.vy < 0) u.vy = 0;
+    // Hedefe varıldı mı?
+    const varisMesafesi = w.yer ? Math.max(4, u.hiz * 0.6) : 30;
+    if (Math.hypot(dx, dz) < varisMesafesi) {
+      if (w.bekle) u.bekleme = w.bekle;
+      u.hedef = (u.hedef + 1) % ucakRota.length;
+    }
+  }
+
+  // Görsel duruş: burun kalkışı ve dönüşlerde yatış
+  const havada = ucak.position.y > 0.3;
+  const hedefEgim = havada ? Math.atan2(u.vy, Math.max(u.hiz, 1)) + 0.04 : (u.vy > 0.5 ? 0.12 : 0);
+  u.egim += (hedefEgim - u.egim) * Math.min(1, 2 * dt);
+  const hedefYatis = havada ? THREE.MathUtils.clamp(donusHizi * 1.3, -0.5, 0.5) : 0;
+  u.yatis += (hedefYatis - u.yatis) * Math.min(1, 2 * dt);
+  ucak.rotation.set(u.egim, u.yaw, u.yatis);
+  ucakTakim.visible = ucak.position.y < 18;
+  const yanip = Math.sin(simdi / 120) > 0.6;
+  ucakIsiklar.forEach((l, i) => (l.visible = i < 2 || yanip));
+  u.hizVektor.subVectors(ucak.position, onceki).divideScalar(Math.max(dt, 1e-4));
+  ucak.updateMatrixWorld();
+}
+
+// Drone uçağın içine girdi mi? (uçağın kendi koordinatlarında kaba kutular)
+const ucakYerel = new THREE.Vector3();
+let sonUcakCarpma = 0;
+function ucakCarpismasi(konum) {
+  ucakYerel.copy(konum);
+  ucak.worldToLocal(ucakYerel);
+  const { x, y, z } = ucakYerel;
+  const ax = Math.abs(x);
+  return (ax < 2.3 && y > 0.6 && y < 6 && z > -17.6 && z < 21)    // gövde
+      || (ax < 20 && y > 1.6 && y < 3 && z > -4.5 && z < 9)          // kanatlar ve motorlar
+      || (ax < 0.7 && y > 4.5 && y < 14.5 && z > 11 && z < 20)       // dikey kuyruk
+      || (ax < 8 && y > 3.6 && y < 4.8 && z > 12 && z < 19);         // yatay kuyruk
+}
+
+// ---------------------------------------------------------------- Oyuncunun A380'i: uçuş fiziği
+// Hızlar model ölçeğinde m/s; ekranda gerçek ölçeğe çevrilir (x7.2 = km/sa)
+const VR = 28, STALL = 24, ITKI = 5.5, HAVA_DIRENCI = 0.0014, KMSA = 7.2;
+const DONUS_CARPANI = 3.2; // büyüdükçe uçak daha keskin döner
+const MAX_YATIS = 1.0;     // joystick tam yana itilince yatış açısı (radyan)
+const BASLANGIC2 = new THREE.Vector3(PIST2_X + 122, 0, PIST2_Z);
+const pilot = {
+  konum: new THREE.Vector3(), yaw: 0, pitch: 0, roll: 0, hiz: 0, gaz: 0, vy: 0,
+  havada: false, kaza: 0, sonInis: '-', ucusSuresi: 0,
+};
+const pIleri = new THREE.Vector3(), pNokta = new THREE.Vector3();
+const KONTROL_NOKTALARI = [
+  [0, 3.3, -17.6], [0, 14, 19], [-19.6, 2.4, 7.5], [19.6, 2.4, 7.5],
+  [-12, 0.3, 1.5], [12, 0.3, 1.5], [-6.5, 0.3, -1.4], [6.5, 0.3, -1.4],
+].map(p => new THREE.Vector3(...p));
+
+function pilotSifirla() {
+  pilot.konum.copy(BASLANGIC2);
+  pilot.yaw = Math.PI / 2; // batıya bakar
+  pilot.pitch = pilot.roll = pilot.hiz = pilot.gaz = pilot.vy = 0;
+  pilot.havada = false;
+  pilot.kaza = 0;
+  patlama.visible = false;
+  oyuncuUcak.visible = true;
+  pilotModelGuncelle(0);
+}
+
+function kaza(neden) {
+  if (pilot.kaza > 0) return;
+  pilot.kaza = 3.5;
+  pilot.hiz = 0;
+  oyuncuUcak.visible = false;
+  patlama.position.copy(pilot.konum).setY(Math.max(3, pilot.konum.y));
+  patlama.visible = true;
+  mesajGoster('💥 KAZA!', neden + ' · Birazdan pist başından yeniden', 3000);
+}
+
+function pilotModelGuncelle(simdi) {
+  oyuncuUcak.position.copy(pilot.konum);
+  oyuncuUcak.rotation.set(pilot.pitch, pilot.yaw, -pilot.roll);
+  oyuncuTakim.visible = pilot.konum.y < 18;
+  const yanip = Math.sin(simdi / 120) > 0.6;
+  oyuncuIsiklar.forEach((l, i) => (l.visible = i < 2 || yanip));
+  oyuncuUcak.updateMatrixWorld();
+}
+
+function pilotGuncelle(dt, g, simdi) {
+  // Kaza animasyonu
+  if (pilot.kaza > 0) {
+    pilot.kaza -= dt;
+    const t = 3.5 - pilot.kaza;
+    ates.scale.setScalar(4 + t * 14);
+    ates.material.opacity = Math.max(0, 1 - t / 1.5);
+    duman.scale.setScalar(3 + t * 10);
+    duman.position.y = t * 4;
+    duman.material.opacity = Math.max(0, 0.8 - t / 3.5);
+    if (pilot.kaza <= 0) pilotSifirla();
+    return;
+  }
+
+  // Gaz: sol joystick yukarı/aşağı gaz kolunu yavaşça açar/kısar
+  pilot.gaz = THREE.MathUtils.clamp(pilot.gaz + g.ly * 0.5 * dt, 0, 1);
+
+  // Hız: itki - hava direnci - (yerde) tekerlek sürtünmesi/fren - tırmanma kaybı
+  let yavaslama = HAVA_DIRENCI * pilot.hiz * pilot.hiz;
+  if (!pilot.havada) yavaslama += pilot.gaz < 0.05 ? 3 : 0.3;
+  else yavaslama += Math.sin(pilot.pitch) * 9.8;
+  pilot.hiz = Math.max(0, pilot.hiz + (pilot.gaz * ITKI - yavaslama) * dt);
+
+  if (pilot.havada) {
+    const kontrol = Math.min(1, pilot.hiz / 30); // yavaşken kumanda yüzeyleri zayıf
+    pilot.pitch += -g.ry * 0.5 * kontrol * dt;            // sağ joystick ileri = burun aşağı
+    // Sağ joystick sağ/sol: ne kadar itersen o kadar yatar (tam = ~57°), bırakınca düzelir
+    pilot.roll += (g.rx * MAX_YATIS - pilot.roll) * Math.min(1, 2.5 * kontrol * dt);
+    // Yatışla dönüş + dümen (sol joystick sağ/sol)
+    pilot.yaw -= (g.lx * 0.3 + Math.sin(pilot.roll) * 9.8 / Math.max(pilot.hiz, 20) * DONUS_CARPANI) * dt;
+    if (pilot.hiz < STALL) pilot.pitch -= (STALL - pilot.hiz) * 0.03 * dt; // stall: burun düşer
+  } else {
+    // Yerde: burun tekeriyle dönüş, kalkış hızını geçince burun kaldırılabilir
+    pilot.yaw -= g.lx * 0.5 * Math.min(1, pilot.hiz / 8) * dt;
+    pilot.roll -= pilot.roll * Math.min(1, 8 * dt);
+    if (pilot.hiz > VR) pilot.pitch += -g.ry * 0.4 * dt;
+    else pilot.pitch -= pilot.pitch * Math.min(1, 3 * dt);
+    pilot.pitch = Math.max(0, pilot.pitch);
+  }
+  pilot.pitch = THREE.MathUtils.clamp(pilot.pitch, -0.6, 0.6);
+  pilot.roll = THREE.MathUtils.clamp(pilot.roll, -1.2, 1.2);
+
+  // Hareket
+  const cp = Math.cos(pilot.pitch);
+  pIleri.set(-Math.sin(pilot.yaw) * cp, Math.sin(pilot.pitch), -Math.cos(pilot.yaw) * cp);
+  let vy = pIleri.y * pilot.hiz;
+  if (pilot.havada) {
+    // Az hız ve fazla yatış = az taşıma kuvveti = alçalma
+    vy -= Math.max(0, STALL + 4 - pilot.hiz) * 0.6 + (1 - Math.cos(pilot.roll)) * pilot.hiz * 0.15;
+    pilot.ucusSuresi += dt;
+  }
+  pilot.vy = vy;
+  pilot.konum.x += pIleri.x * pilot.hiz * dt;
+  pilot.konum.z += pIleri.z * pilot.hiz * dt;
+  pilot.konum.y += vy * dt;
+
+  // Yere temas ve iniş değerlendirmesi
+  if (pilot.konum.y <= 0) {
+    pilot.konum.y = 0;
+    if (pilot.havada) {
+      pilot.havada = false;
+      const sertlik = -vy;
+      if (!pisteMi(pilot.konum.x, pilot.konum.z)) return kaza('Pist dışına indin!');
+      if (sertlik > 5) return kaza('Çok sert iniş!');
+      if (Math.abs(pilot.roll) > 0.3) return kaza('Kanatlar yatıkken indin!');
+      if (pilot.pitch < -0.12) return kaza('Burun üstüne düştün!');
+      const not = sertlik < 1.5 ? 'Mükemmel iniş! ⭐⭐⭐' : sertlik < 3 ? 'İyi iniş ⭐⭐' : 'Sert iniş ⭐';
+      pilot.sonInis = `${not.replace(/ ⭐+/, '').replace('!', '')} (${(sertlik * 2).toFixed(1)} m/s)`;
+      mesajGoster('🛬 ' + not, `Dikey hız ${(sertlik * 2).toFixed(1)} m/s · Uçuş ${pilot.ucusSuresi.toFixed(0)} sn`, 3500);
+    }
+    if (pilot.pitch < 0) pilot.pitch = 0;
+  } else if (!pilot.havada && pilot.konum.y > 0.5) {
+    pilot.havada = true;
+    pilot.ucusSuresi = 0;
+    mesajGoster('🛫 Kalkış!', '', 1000);
+  }
+
+  pilotModelGuncelle(simdi);
+
+  // Çarpışmalar: kanat ucu/burun/kuyruk binaya veya yere, diğer A380'e
+  for (const n of KONTROL_NOKTALARI) {
+    pNokta.copy(n);
+    oyuncuUcak.localToWorld(pNokta);
+    if (pNokta.y < -0.3) return kaza(pilot.vy < -5 ? 'Yere çakıldın!' : 'Kanat veya gövde yere sürtündü!');
+    for (const e of engeller) if (e.containsPoint(pNokta)) return kaza('Binaya çarptın!');
+  }
+  if (pilot.konum.distanceTo(ucak.position) < 28) return kaza('Diğer A380 ile çarpıştın!');
+}
+pilotSifirla();
+
+// ---------------------------------------------------------------- Araç seçimi
+let arac = 'drone';
+const altPanel = document.getElementById('alt');
+const YARDIM = {
+  drone: 'Sol joystick: yükseklik + dönüş · Sağ joystick: ileri/geri + sağ/sol · Sol buton: kamera · Sağ buton: yeniden başla · <b>Sağ butonu basılı tut: A380\'e geç</b><br>Klavye: W/S yükseklik · A/D dönüş · Ok tuşları hareket · C kamera · R yeniden başla · V araç değiştir',
+  ucak: 'Sol joystick yukarı/aşağı: gazı aç/kıs · Sol joystick sağ/sol: dümen · Sağ joystick geri çek: burun yukarı · Sağ joystick sağ/sol: yatış · <b>Sağ butonu basılı tut: drone\'a geç</b><br>Klavye: W/S gaz · A/D dümen · ↓ burun yukarı, ↑ burun aşağı · ←/→ yatış · C kamera · R yeniden başla · V araç değiştir',
+};
+function aracDegistir() {
+  arac = arac === 'drone' ? 'ucak' : 'drone';
+  ters = tersAyar[arac];
+  tersKutulariniGoster();
+  document.querySelector('#ust h1').textContent = arac === 'ucak' ? '✈ A380 PİLOTU' : '🚁 DRONE PİLOTU';
+  altPanel.innerHTML = YARDIM[arac];
+  if (kameraModu === 3) kameraModu = 0;
+  if (arac === 'ucak') mesajGoster('✈ A380 pilotu', 'Gazı aç, 200 km/sa\'i geçince sağ joystick\'i geri çekip kalk', 3500);
+  else mesajGoster('🚁 Drone', '', 1200);
+}
+function sifirla() {
+  if (arac === 'ucak') pilotSifirla();
+  else yenidenBasla();
+}
+altPanel.innerHTML = YARDIM.drone;
+
+// ---------------------------------------------------------------- Fizik
+const YATAY_IVME = 22, SURTUNME = 1.6, DIKEY_HIZ = 7, DONUS_HIZI = 2.2, MAX_EGIM = 0.38, DRONE_R = 0.6;
+const ileri = new THREE.Vector3(), sag = new THREE.Vector3(), tmp = new THREE.Vector3();
+const droneKutu = new THREE.Box3();
+
+function guncelle(dt, g) {
+  // Dönüş (sol X)
+  durum.yaw -= g.lx * DONUS_HIZI * dt;
+  ileri.set(-Math.sin(durum.yaw), 0, -Math.cos(durum.yaw));
+  sag.set(Math.cos(durum.yaw), 0, -Math.sin(durum.yaw));
+
+  // Yatay hareket (sağ joystick)
+  durum.hiz.addScaledVector(ileri, g.ry * YATAY_IVME * dt);
+  durum.hiz.addScaledVector(sag, g.rx * YATAY_IVME * dt);
+  const sonum = Math.exp(-SURTUNME * dt);
+  durum.hiz.x *= sonum;
+  durum.hiz.z *= sonum;
+
+  // Dikey (sol Y): ortada = havada asılı kal
+  durum.hiz.y += (g.ly * DIKEY_HIZ - durum.hiz.y) * Math.min(1, 6 * dt);
+
+  const yerde = durum.konum.y <= 0.31;
+  if (yerde && g.ly <= 0) { durum.hiz.set(0, 0, 0); }
+  if (!durum.basladi && g.ly > 0.1) { durum.basladi = true; durum.baslangic = performance.now(); }
+
+  durum.konum.addScaledVector(durum.hiz, dt);
+  if (durum.konum.y < 0.3) { durum.konum.y = 0.3; if (durum.hiz.y < 0) durum.hiz.y = 0; }
+  if (durum.konum.y > 60) { durum.konum.y = 60; durum.hiz.y = Math.min(0, durum.hiz.y); }
+  const sinir = 220;
+  durum.konum.x = THREE.MathUtils.clamp(durum.konum.x, -sinir, sinir);
+  durum.konum.z = THREE.MathUtils.clamp(durum.konum.z, -sinir, sinir);
+
+  // Engel çarpışması
+  droneKutu.setFromCenterAndSize(durum.konum, tmp.set(DRONE_R * 2, 0.4, DRONE_R * 2));
+  for (const e of engeller) {
+    if (!e.intersectsBox(droneKutu)) continue;
+    const p = durum.konum;
+    const itmeler = [
+      [e.min.x - DRONE_R - p.x, 'x'], [e.max.x + DRONE_R - p.x, 'x'],
+      [e.min.z - DRONE_R - p.z, 'z'], [e.max.z + DRONE_R - p.z, 'z'],
+      [e.max.y + 0.2 - p.y, 'y'],
+    ];
+    itmeler.sort((a, b) => Math.abs(a[0]) - Math.abs(b[0]));
+    const [miktar, eksen] = itmeler[0];
+    p[eksen] += miktar;
+    durum.hiz[eksen] = -durum.hiz[eksen] * 0.3;
+    if (durum.hiz.length() > 4 || Math.abs(miktar) > 0.05) mesajGoster('💥 Çarptın!', '', 600);
+    droneKutu.setFromCenterAndSize(p, tmp.set(DRONE_R * 2, 0.4, DRONE_R * 2));
+  }
+
+  // A380'e çarpma: drone uçaktan dışarı savrulur
+  if (ucakCarpismasi(durum.konum)) {
+    tmp.subVectors(durum.konum, ucak.position).setY(0);
+    if (tmp.lengthSq() < 1e-6) tmp.set(1, 0, 0);
+    tmp.normalize();
+    for (let i = 0; i < 40 && ucakCarpismasi(durum.konum); i++) durum.konum.addScaledVector(tmp, 0.5);
+    durum.hiz.copy(tmp).multiplyScalar(10).add(ucakDurum.hizVektor).setY(3);
+    if (performance.now() - sonUcakCarpma > 1500) {
+      sonUcakCarpma = performance.now();
+      mesajGoster('✈ A380\'e çarptın!', '', 1200);
+    }
+  }
+
+  // Görsel eğim
+  const hedefX = -g.ry * MAX_EGIM, hedefZ = -g.rx * MAX_EGIM;
+  durum.egimX += (hedefX - durum.egimX) * Math.min(1, 8 * dt);
+  durum.egimZ += (hedefZ - durum.egimZ) * Math.min(1, 8 * dt);
+  drone.position.copy(durum.konum);
+  drone.rotation.set(0, durum.yaw, 0);
+  govdeModel.rotation.set(durum.egimX, 0, durum.egimZ);
+  const pervaneHizi = yerde && g.ly <= 0 ? 8 : 45 + g.ly * 20;
+  pervaneler.forEach(p => (p.rotation.y += p.userData.yon * pervaneHizi * dt));
+
+  // Halka kontrolü
+  if (durum.sonrakiHalka < halkalar.length) {
+    const h = halkalar[durum.sonrakiHalka];
+    tmp.subVectors(durum.konum, h.konum);
+    const eksenBoyu = tmp.dot(h.normal);
+    const taraf = Math.sign(eksenBoyu);
+    const radyal = tmp.addScaledVector(h.normal, -eksenBoyu).length();
+    if (h.oncekiTaraf < 0 && taraf > 0 && radyal < HALKA_YARICAP) {
+      durum.sonrakiHalka++;
+      halkaRenkleri();
+      if (durum.sonrakiHalka === halkalar.length) {
+        durum.bitis = performance.now();
+        const sure = (durum.bitis - durum.baslangic) / 1000;
+        const yeniRekor = !rekor || sure < rekor;
+        if (yeniRekor) { rekor = sure; localStorage.setItem('drone_rekor', sure); }
+        mesajGoster('🏁 Parkur tamam!', `${sure.toFixed(2)} sn${yeniRekor ? ' · YENİ REKOR!' : ''} · Yeniden: sağ buton / R`, 5000);
+      } else {
+        mesajGoster('✔', '', 400);
+      }
+    }
+    h.oncekiTaraf = taraf || h.oncekiTaraf;
+  }
+}
+
+// ---------------------------------------------------------------- Kamera
+const kameraHedef = new THREE.Vector3();
+const yukari = new THREE.Vector3(0, 1, 0);
+function kameraGuncelle(dt) {
+  kamera.up.set(0, 1, 0);
+  if (arac === 'ucak' && kameraModu !== 3) {
+    const yatayIleri = new THREE.Vector3(-Math.sin(pilot.yaw), 0, -Math.cos(pilot.yaw));
+    const p = pilot.kaza > 0 ? patlama.position : pilot.konum;
+    if (kameraModu === 0) {
+      tmp.copy(p).addScaledVector(yatayIleri, -55).add(new THREE.Vector3(0, 15, 0));
+      tmp.y = Math.max(tmp.y, 2);
+      kamera.position.lerp(tmp, Math.min(1, 4 * dt));
+      kameraHedef.copy(p).addScaledVector(yatayIleri, 20).add(new THREE.Vector3(0, 4, 0));
+      kamera.lookAt(kameraHedef);
+    } else if (kameraModu === 1) {
+      // Kokpit: uçakla birlikte yatar
+      kamera.position.set(0, 4.5, -17.4);
+      oyuncuUcak.localToWorld(kamera.position);
+      kameraHedef.set(0, 4.0, -80);
+      oyuncuUcak.localToWorld(kameraHedef);
+      kamera.up.copy(yukari).applyQuaternion(oyuncuUcak.quaternion);
+      kamera.lookAt(kameraHedef);
+    } else {
+      tmp.copy(p).add(new THREE.Vector3(0, 110, 50));
+      kamera.position.lerp(tmp, Math.min(1, 4 * dt));
+      kamera.lookAt(p);
+    }
+    return;
+  }
+  if (kameraModu === 0) {
+    tmp.copy(durum.konum).addScaledVector(ileri, -6).add(new THREE.Vector3(0, 2.5, 0));
+    kamera.position.lerp(tmp, Math.min(1, 5 * dt));
+    kameraHedef.copy(durum.konum).addScaledVector(ileri, 4);
+    kamera.lookAt(kameraHedef);
+  } else if (kameraModu === 1) {
+    kamera.position.copy(durum.konum).addScaledVector(ileri, 0.5).add(new THREE.Vector3(0, 0.15, 0));
+    kameraHedef.copy(kamera.position).addScaledVector(ileri, 10);
+    kameraHedef.y += -durum.egimX * 8;
+    kamera.lookAt(kameraHedef);
+  } else if (kameraModu === 3) {
+    const uIleri = new THREE.Vector3(-Math.sin(ucakDurum.yaw), 0, -Math.cos(ucakDurum.yaw));
+    tmp.copy(ucak.position).addScaledVector(uIleri, -55).add(new THREE.Vector3(0, 16, 0));
+    kamera.position.lerp(tmp, Math.min(1, 3 * dt));
+    kameraHedef.copy(ucak.position).addScaledVector(uIleri, 15).add(new THREE.Vector3(0, 3, 0));
+    kamera.lookAt(kameraHedef);
+  } else {
+    tmp.copy(durum.konum).add(new THREE.Vector3(0, 35, 12));
+    kamera.position.lerp(tmp, Math.min(1, 4 * dt));
+    kamera.lookAt(durum.konum);
+  }
+}
+
+// ---------------------------------------------------------------- HUD
+const sureEl = document.getElementById('sure'), halkaEl = document.getElementById('halka');
+const rekorEl = document.getElementById('rekor'), irtifaEl = document.getElementById('irtifa');
+const ucakEl = document.getElementById('ucakDurum');
+function hudGuncelle() {
+  if (arac === 'ucak') {
+    sureEl.textContent = `${(pilot.hiz * KMSA).toFixed(0)} km/sa`;
+    halkaEl.textContent = `Gaz %${(pilot.gaz * 100).toFixed(0)}`;
+    rekorEl.textContent = `Son iniş: ${pilot.sonInis}`;
+    irtifaEl.textContent = `İrtifa ${(pilot.konum.y * 2).toFixed(0)} m · Dikey ${(pilot.vy * 2).toFixed(1)} m/s`;
+    let uyari = '✈ A380 pilotu';
+    if (pilot.kaza > 0) uyari = '💥 Kaza';
+    else if (pilot.havada && pilot.hiz < STALL + 2) uyari = '⚠ STALL! Gazı aç, burnu indir';
+    else if (!pilot.havada && pilot.gaz > 0 && pilot.hiz < VR) uyari = `Kalkış hızı: ${(VR * KMSA).toFixed(0)} km/sa`;
+    else if (!pilot.havada && pilot.hiz >= VR) uyari = '↑ Sağ joystick\'i geri çek: kalk!';
+    else if (pilot.havada && pilot.konum.y < 20 && pilot.vy < -3) uyari = '⚠ Çok hızlı alçalıyorsun';
+    ucakEl.textContent = uyari;
+    ucakEl.style.color = uyari.startsWith('⚠') || uyari.startsWith('💥') ? '#fbbf24' : '';
+    return;
+  }
+  ucakEl.style.color = '';
+  let sure = 0;
+  if (durum.basladi) sure = ((durum.bitis || performance.now()) - durum.baslangic) / 1000;
+  sureEl.textContent = sure.toFixed(2);
+  halkaEl.textContent = `Halka ${durum.sonrakiHalka} / ${halkalar.length}`;
+  rekorEl.textContent = 'Rekor: ' + (rekor ? rekor.toFixed(2) + ' sn' : '-');
+  irtifaEl.textContent = `İrtifa ${(durum.konum.y - 0.3).toFixed(1)} m · Hız ${durum.hiz.length().toFixed(1)} m/s`;
+  ucakEl.textContent = `✈ A380: ${ucakDurum.ad}`;
+}
+
+// ---------------------------------------------------------------- Döngü
+let onceki = performance.now();
+function dongu(simdi) {
+  const dt = Math.min(0.05, (simdi - onceki) / 1000);
+  onceki = simdi;
+  const g = girdiOku();
+  ucakGuncelle(dt, simdi);
+  if (arac === 'drone') guncelle(dt, g);
+  else pilotGuncelle(dt, g, simdi);
+  kameraGuncelle(dt);
+  halkalar.forEach((h, i) => h.mesh.scale.setScalar(i === durum.sonrakiHalka ? 1 + Math.sin(simdi / 200) * 0.06 : 1));
+  hudGuncelle();
+  renderer.render(sahne, kamera);
+  requestAnimationFrame(dongu);
+}
+requestAnimationFrame(dongu);
+window.__oyun = { durum, halkalar, guncelle, ucak, ucakDurum, ucakGuncelle, ucakCarpismasi, kameraModu: () => kameraModu, kameraDegistir, kameraGuncelle,
+  pilot, pilotGuncelle, pilotSifirla, aracDegistir, arac: () => arac }; // hata ayıklama için
+</script>
+</body>
+</html>

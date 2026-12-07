@@ -1,0 +1,20 @@
+# İşletim sistemi
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Editörler
+.vscode/
+.idea/
+*.swp
+
+# Claude Code yerel ayarları
+.claude/
+
+# Arduino derleme çıktıları
+build/
+*.bin
+*.elf
+
+# Node (npx serve vb.)
+node_modules/
