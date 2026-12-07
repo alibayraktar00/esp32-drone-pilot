@@ -32,6 +32,8 @@ esp32-drone-pilot/
 ├── docs/
 │   ├── baglanti-rehberi.md → adım adım kablo bağlantı rehberi
 │   ├── baglanti-semasi.svg → bağlantı şeması
+│   ├── wiring-guide.md     → bağlantı rehberi (İngilizce)
+│   ├── wiring-diagram.svg  → bağlantı şeması (İngilizce)
 │   └── foto/               → örnek devre fotoğrafları
 ├── README.md               → İngilizce README
 └── README.tr.md            → Türkçe README (bu dosya)

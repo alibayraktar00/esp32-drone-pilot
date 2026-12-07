@@ -1,5 +1,7 @@
 # Kablo Bağlantı Rehberi
 
+**🇬🇧 [English](wiring-guide.md)** · 🇹🇷 Türkçe
+
 Bu rehber, iki joystick'i ESP32'ye breadboard üzerinden adım adım bağlamayı anlatır. Lehim gerekmez, toplam 10-15 dakika sürer.
 
 ![Bağlantı şeması](baglanti-semasi.svg)

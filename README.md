@@ -32,8 +32,10 @@ esp32-drone-pilot/
 ├── oyun/
 │   └── index.html          → the whole 3D game (single file)
 ├── docs/
-│   ├── baglanti-rehberi.md → step-by-step wiring guide (Turkish)
-│   ├── baglanti-semasi.svg → wiring diagram
+│   ├── wiring-guide.md     → step-by-step wiring guide
+│   ├── wiring-diagram.svg  → wiring diagram
+│   ├── baglanti-rehberi.md → wiring guide (Turkish)
+│   ├── baglanti-semasi.svg → wiring diagram (Turkish)
 │   └── foto/               → photos of an example circuit
 ├── README.md               → English README (this file)
 └── README.tr.md            → Turkish README
@@ -41,9 +43,9 @@ esp32-drone-pilot/
 
 ## 1. Wiring
 
-> 📘 For a detailed walkthrough with testing steps and troubleshooting, see the **[Wiring Guide](docs/baglanti-rehberi.md)** (in Turkish, but the diagram and tables are easy to follow).
+> 📘 For a detailed walkthrough with testing steps, example photos and troubleshooting, see the **[Wiring Guide](docs/wiring-guide.md)**.
 
-![Wiring diagram](docs/baglanti-semasi.svg)
+![Wiring diagram](docs/wiring-diagram.svg)
 
 > ⚠️ Connect the joystick's VCC (`+5V`) pin to the ESP32's **3.3V** pin. Connecting it to 5V can damage the ESP32's analog inputs.
 
